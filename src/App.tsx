@@ -3,7 +3,9 @@ import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { MedicineRequest, ToastMessage, UiLanguage, User } from './types';
 import {
   DEFAULT_COMPANIES,
+  STORAGE_KEYS,
   generateId,
+  generateRefNo,
   isDefaultCompany,
   loadCompanies,
   loadDrafts,
@@ -26,7 +28,7 @@ import {
   deleteRequestInSupabase,
   deleteUserInSupabase,
   fetchAllFromSupabase,
-  insertRequestInSupabase,
+  insertRequestWithUniqueRefNo,
   resetSystemInSupabase,
   restoreDefaultCompaniesInSupabase,
   updateRequestStatusInSupabase,
@@ -59,6 +61,8 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const printTimerRef = useRef<number | null>(null);
   const rejectTimersRef = useRef<Record<string, number>>({});
+  const syncInFlightRef = useRef(false);
+  const syncEpochRef = useRef(0);
   const downloadRef = useRef<HTMLDivElement>(null);
 
   const currentUser = useMemo(() => {
@@ -126,28 +130,74 @@ export default function App() {
     }, 3600);
   }, []);
 
-  // Load latest data from Supabase on startup when configured
+  const syncFromSupabase = useCallback(
+    async (silent = true) => {
+      if (!isSupabaseConfigured || syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      const startEpoch = syncEpochRef.current;
+      try {
+        const res = await fetchAllFromSupabase();
+        if (syncEpochRef.current !== startEpoch) return;
+        if (!res.ok || !res.data) {
+          if (!silent) {
+            notify(
+              'error',
+              `Supabase sync failed: ${res.error || 'Run supabase_schema.sql in SQL Editor.'}`
+            );
+          }
+          return;
+        }
+        if (res.data.users.length > 0) setUsers(res.data.users);
+        if (res.data.companies.length > 0) setCompanies(res.data.companies);
+        const pendingDeletes = rejectTimersRef.current;
+        setRequests(res.data.requests.filter((r) => pendingDeletes[r.id] === undefined));
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    },
+    [notify]
+  );
+
+  // Load latest data from Supabase on startup
   useEffect(() => {
     if (!isSupabaseConfigured) return;
-    let cancelled = false;
-    (async () => {
-      const res = await fetchAllFromSupabase();
-      if (cancelled) return;
-      if (!res.ok || !res.data) {
-        notify(
-          'error',
-          `Supabase sync failed: ${res.error || 'Run supabase_schema.sql in SQL Editor.'}`
-        );
-        return;
+    void syncFromSupabase(false);
+  }, [syncFromSupabase]);
+
+  // Keep requests/users/companies live across tabs and devices (Staff <-> Manager)
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncFromSupabase(true);
       }
-      if (res.data.users.length > 0) setUsers(res.data.users);
-      if (res.data.companies.length > 0) setCompanies(res.data.companies);
-      setRequests(res.data.requests);
-    })();
-    return () => {
-      cancelled = true;
     };
-  }, [notify]);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncFromSupabase(true);
+      }
+    }, 8000);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [syncFromSupabase]);
+
+  // Sync local drafts & requests across tabs of the same browser
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEYS.drafts) {
+        setDrafts(loadDrafts());
+      } else if (e.key === STORAGE_KEYS.requests && !isSupabaseConfigured) {
+        setRequests(loadRequests());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   const handleDismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -158,8 +208,11 @@ export default function App() {
       setSessionUserId(user.id);
       saveSessionUserId(user.id);
       notify('success', `Welcome back, ${user.fullName}.`);
+      if (isSupabaseConfigured) {
+        void syncFromSupabase(true);
+      }
     },
-    [notify]
+    [notify, syncFromSupabase]
   );
 
   const handleLogout = useCallback(() => {
@@ -290,31 +343,56 @@ export default function App() {
 
   // Request workflow
   const handleSubmitRequest = useCallback(
-    (req: MedicineRequest) => {
-      setRequests((prev) => [req, ...prev]);
+    async (
+      req: MedicineRequest
+    ): Promise<{ ok: boolean; request?: MedicineRequest; error?: string }> => {
       if (isSupabaseConfigured) {
-        void insertRequestInSupabase(req).then((res) => {
-          if (!res.ok) notify('error', `Failed to submit request to Supabase: ${res.error}`);
-        });
+        const res = await insertRequestWithUniqueRefNo(req);
+        if (!res.ok || !res.data) {
+          const message = res.error || 'Failed to submit request to Supabase.';
+          notify('error', `Submit failed: ${message}`);
+          return { ok: false, error: message };
+        }
+        const savedReq = res.data;
+        syncEpochRef.current += 1;
+        setRequests((prev) => [savedReq, ...prev.filter((r) => r.id !== savedReq.id)]);
+        return { ok: true, request: savedReq };
       }
+
+      const nextRefNo = generateRefNo(req.type, requests);
+      const localReq: MedicineRequest = { ...req, refNo: nextRefNo };
+      setRequests((prev) => [localReq, ...prev.filter((r) => r.id !== localReq.id)]);
+      return { ok: true, request: localReq };
     },
-    [notify]
+    [requests, notify]
   );
 
-  const handleSaveDraft = useCallback((draft: MedicineRequest) => {
-    setDrafts((prev) => {
-      const idx = prev.findIndex((d) => d.id === draft.id);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = draft;
-        return [draft, ...next.filter((d) => d.id !== draft.id)];
+  const handleSaveDraft = useCallback(
+    (draft: MedicineRequest): boolean => {
+      const next = (() => {
+        const idx = drafts.findIndex((d) => d.id === draft.id);
+        if (idx >= 0) {
+          return [draft, ...drafts.filter((d) => d.id !== draft.id)];
+        }
+        return [draft, ...drafts];
+      })();
+      const saved = saveDrafts(next);
+      if (!saved) {
+        notify('error', 'Failed to save draft in browser storage (storage may be full or blocked).');
+        return false;
       }
-      return [draft, ...prev];
-    });
-  }, []);
+      setDrafts(next);
+      return true;
+    },
+    [drafts, notify]
+  );
 
   const handleDeleteDraft = useCallback((draftId: string) => {
-    setDrafts((prev) => prev.filter((d) => d.id !== draftId));
+    setDrafts((prev) => {
+      const next = prev.filter((d) => d.id !== draftId);
+      saveDrafts(next);
+      return next;
+    });
     setPreview((prev) => (prev?.request.id === draftId ? null : prev));
     setPrintTarget((prev) => (prev?.id === draftId ? null : prev));
     setDownloadTarget((prev) => (prev?.id === draftId ? null : prev));
@@ -325,6 +403,7 @@ export default function App() {
       if (!currentUser || currentUser.role !== 'manager') return;
       const target = requests.find((r) => r.id === requestId);
       const reviewedAt = new Date().toISOString();
+      syncEpochRef.current += 1;
       setRequests((prev) =>
         prev.map((req) => {
           if (req.id !== requestId) return req;
@@ -367,6 +446,7 @@ export default function App() {
       setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
 
       // Mark rejected briefly; auto-delete permanently after 0.5 seconds (500ms)
+      syncEpochRef.current += 1;
       setRequests((prev) =>
         prev.map((req) => (req.id === requestId ? { ...req, status: 'rejected' } : req))
       );
@@ -443,6 +523,11 @@ export default function App() {
             staffSignatureFallback={
               users.find((u) => u.id === printTarget.staffId)?.signatureDataUrl
             }
+            managerSignatureFallback={
+              printTarget.approvedById
+                ? users.find((u) => u.id === printTarget.approvedById)?.signatureDataUrl
+                : undefined
+            }
           />
         )}
       </div>
@@ -458,6 +543,11 @@ export default function App() {
               request={downloadTarget}
               staffSignatureFallback={
                 users.find((u) => u.id === downloadTarget.staffId)?.signatureDataUrl
+              }
+              managerSignatureFallback={
+                downloadTarget.approvedById
+                  ? users.find((u) => u.id === downloadTarget.approvedById)?.signatureDataUrl
+                  : undefined
               }
             />
           </div>
@@ -534,11 +624,15 @@ export default function App() {
           drafts.find((d) => d.id === preview.request.id) ||
           preview.request;
         const staffSig = users.find((u) => u.id === activeReq.staffId)?.signatureDataUrl;
+        const managerSig = activeReq.approvedById
+          ? users.find((u) => u.id === activeReq.approvedById)?.signatureDataUrl
+          : undefined;
         return (
           <FormPreviewModal
             request={activeReq}
             currentUser={currentUser}
             staffSignatureFallback={staffSig}
+            managerSignatureFallback={managerSig}
             canReview={preview.canReview}
             onClose={() => setPreview(null)}
             onPrint={handlePrintRequest}

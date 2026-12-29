@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   ClipboardPlus,
@@ -30,6 +30,7 @@ import {
 import {
   formatDisplayDate,
   formatTimestamp,
+  generateDraftRefNo,
   generateId,
   generateRefNo,
   getTodayISO,
@@ -47,10 +48,12 @@ interface EmployeePanelProps {
   language: UiLanguage;
   onToggleLanguage: () => void;
   onLogout: () => void;
-  onSubmitRequest: (req: MedicineRequest) => void;
-  onSaveDraft: (draft: MedicineRequest) => void;
+  onSubmitRequest: (
+    req: MedicineRequest
+  ) => Promise<{ ok: boolean; request?: MedicineRequest; error?: string }>;
+  onSaveDraft: (draft: MedicineRequest) => boolean;
   onDeleteDraft: (draftId: string) => void;
-  onAddCompany: (companyName: string) => void;
+  onAddCompany: (companyName: string) => boolean | void;
   onPreviewRequest: (req: MedicineRequest) => void;
   onPrintRequest: (req: MedicineRequest) => void;
   onDownloadRequest: (req: MedicineRequest) => void;
@@ -115,6 +118,8 @@ export function EmployeePanel({
   ]);
   const [reqError, setReqError] = useState('');
   const [editingReqDraftId, setEditingReqDraftId] = useState<string | null>(null);
+  const [isSubmittingReq, setIsSubmittingReq] = useState(false);
+  const reqErrorRef = useRef<HTMLParagraphElement>(null);
 
   // Expired Medicine form state
   const [expDate, setExpDate] = useState<string>(getTodayISO());
@@ -127,6 +132,8 @@ export function EmployeePanel({
   ]);
   const [expError, setExpError] = useState('');
   const [editingExpDraftId, setEditingExpDraftId] = useState<string | null>(null);
+  const [isSubmittingExp, setIsSubmittingExp] = useState(false);
+  const expErrorRef = useRef<HTMLParagraphElement>(null);
 
   // Draft delete confirmation
   const [confirmDeleteDraftId, setConfirmDeleteDraftId] = useState<string | null>(null);
@@ -150,11 +157,6 @@ export function EmployeePanel({
 
   const myApprovedCount = useMemo(
     () => myRequests.filter((r) => r.status === 'approved').length,
-    [myRequests]
-  );
-
-  const myPendingCount = useMemo(
-    () => myRequests.filter((r) => r.status === 'pending').length,
     [myRequests]
   );
 
@@ -235,6 +237,13 @@ export function EmployeePanel({
     setEditingReqDraftId(null);
   }
 
+  function showReqError(msg: string) {
+    setReqError(msg);
+    window.setTimeout(() => {
+      reqErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 30);
+  }
+
   function handleSaveReqDraft() {
     setReqError('');
     const nonEmpty = reqRows.filter(
@@ -243,10 +252,15 @@ export function EmployeePanel({
         r.barcode.trim() ||
         r.stockQty.trim() ||
         r.orderQty.trim() ||
+        (r.orderBoxTotal || '').trim() ||
         r.companyName.trim()
     );
     if (nonEmpty.length === 0) {
-      setReqError('Please enter at least one item before saving a draft.');
+      showReqError(
+        isMixed
+          ? 'ড্রাফট সেভ করার আগে অন্তত একটি ওষুধের তথ্য দিন।'
+          : 'Please enter at least one item before saving a draft.'
+      );
       return;
     }
 
@@ -254,8 +268,7 @@ export function EmployeePanel({
       ? myDrafts.find((d) => d.id === editingReqDraftId)
       : undefined;
     const draftId = existing?.id || generateId('drf-req');
-    const draftRefNo =
-      existing?.refNo || `DRF-REQ-${String(myDrafts.length + 1).padStart(3, '0')}`;
+    const draftRefNo = existing?.refNo || generateDraftRefNo('requisition', myDrafts);
 
     const cleanedRows: RequisitionRow[] = nonEmpty.map((r, idx) => ({
       ...r,
@@ -284,24 +297,37 @@ export function EmployeePanel({
       items: cleanedRows,
     };
 
-    onSaveDraft(draft);
+    const ok = onSaveDraft(draft);
+    if (!ok) {
+      showReqError(
+        isMixed
+          ? 'ড্রাফট সেভ করা যায়নি। ব্রাউজার স্টোরেজ চেক করে আবার চেষ্টা করুন।'
+          : 'Could not save draft in browser storage. Please try again.'
+      );
+      return;
+    }
     onNotify('success', `Saved draft ${draft.refNo}.`);
     resetReqForm();
     setActiveTab('drafts');
   }
 
-  function handleSubmitRequisition(e: FormEvent) {
+  async function handleSubmitRequisition(e: FormEvent) {
     e.preventDefault();
+    if (isSubmittingReq) return;
     setReqError('');
 
     const filled = reqRows.filter((r) => r.productName.trim().length > 0);
     if (filled.length === 0) {
-      setReqError('Please enter at least one product name before submitting.');
+      showReqError(
+        isMixed
+          ? 'সাবমিট করার আগে অন্তত একটি ওষুধের নাম লিখুন।'
+          : 'Please enter at least one product name before submitting.'
+      );
       return;
     }
     const missingOrder = filled.find((r) => !r.orderQty.trim() || Number(r.orderQty) <= 0);
     if (missingOrder) {
-      setReqError(`Please enter a valid Order Quantity for "${missingOrder.productName}".`);
+      showReqError(`Please enter a valid Order Quantity for "${missingOrder.productName}".`);
       return;
     }
 
@@ -319,9 +345,10 @@ export function EmployeePanel({
       companyName: r.companyName.trim(),
     }));
 
-    cleanedRows.forEach((row) => {
-      if (row.companyName) onAddCompany(row.companyName);
-    });
+    const uniqueCompanies = Array.from(
+      new Set(cleanedRows.map((row) => row.companyName).filter(Boolean))
+    );
+    uniqueCompanies.forEach((company) => onAddCompany(company));
 
     const newReq: RequisitionRequest = {
       id: generateId('req'),
@@ -336,14 +363,29 @@ export function EmployeePanel({
       items: cleanedRows,
     };
 
-    onSubmitRequest(newReq);
-    if (editingReqDraftId) {
-      onDeleteDraft(editingReqDraftId);
+    setIsSubmittingReq(true);
+    try {
+      const result = await onSubmitRequest(newReq);
+      if (!result.ok) {
+        showReqError(
+          result.error ||
+            (isMixed
+              ? 'সাবমিট করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
+              : 'Failed to submit requisition. Please try again.')
+        );
+        return;
+      }
+      const savedRefNo = result.request?.refNo || newReq.refNo;
+      if (editingReqDraftId) {
+        onDeleteDraft(editingReqDraftId);
+      }
+      onNotify('success', `Requisition ${savedRefNo} sent to Manager's Inbox.`);
+      resetReqForm();
+      setHistoryFilter('pending');
+      setActiveTab('approved');
+    } finally {
+      setIsSubmittingReq(false);
     }
-    onNotify('success', `Requisition ${newReq.refNo} sent to Manager's Inbox.`);
-    resetReqForm();
-    setHistoryFilter('pending');
-    setActiveTab('approved');
   }
 
   // Expired Medicine table handlers
@@ -419,6 +461,13 @@ export function EmployeePanel({
     setEditingExpDraftId(null);
   }
 
+  function showExpError(msg: string) {
+    setExpError(msg);
+    window.setTimeout(() => {
+      expErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 30);
+  }
+
   function handleSaveExpDraft() {
     setExpError('');
     const nonEmpty = expRows.filter(
@@ -427,10 +476,15 @@ export function EmployeePanel({
         r.barcode.trim() ||
         r.qty.trim() ||
         r.commentType ||
+        (r.expiryDate || '').trim() ||
         r.companyName?.trim()
     );
     if (nonEmpty.length === 0) {
-      setExpError('Please enter at least one item before saving a draft.');
+      showExpError(
+        isMixed
+          ? 'ড্রাফট সেভ করার আগে অন্তত একটি ওষুধের তথ্য দিন।'
+          : 'Please enter at least one item before saving a draft.'
+      );
       return;
     }
 
@@ -438,8 +492,7 @@ export function EmployeePanel({
       ? myDrafts.find((d) => d.id === editingExpDraftId)
       : undefined;
     const draftId = existing?.id || generateId('drf-exp');
-    const draftRefNo =
-      existing?.refNo || `DRF-EXP-${String(myDrafts.length + 1).padStart(3, '0')}`;
+    const draftRefNo = existing?.refNo || generateDraftRefNo('expired', myDrafts);
 
     const cleanedRows: ExpiredRow[] = nonEmpty.map((r, idx) => {
       const commentType: ExpiredCommentType =
@@ -484,18 +537,38 @@ export function EmployeePanel({
       items: cleanedRows,
     };
 
-    onSaveDraft(draft);
+    const ok = onSaveDraft(draft);
+    if (!ok) {
+      showExpError(
+        isMixed
+          ? 'ড্রাফট সেভ করা যায়নি। ব্রাউজার স্টোরেজ চেক করে আবার চেষ্টা করুন।'
+          : 'Could not save draft in browser storage. Please try again.'
+      );
+      return;
+    }
     onNotify('success', `Saved draft ${draft.refNo}.`);
     resetExpForm();
     setActiveTab('drafts');
   }
 
   function handleOpenDraft(draft: MedicineRequest) {
+    setConfirmDeleteDraftId(null);
     if (draft.type === 'requisition') {
       setReqDate(draft.date || getTodayISO());
       setReqRows(
         draft.items.length > 0
-          ? draft.items.map((item, idx) => ({ ...item, sl: idx + 1 }))
+          ? draft.items.map((item, idx) => ({
+              id: item.id || generateId('rr'),
+              sl: idx + 1,
+              productName: item.productName || '',
+              barcode: item.barcode || '',
+              stockQty: item.stockQty || '',
+              stockUnit: (item.stockUnit || 'Pcs') as QuantityUnit,
+              orderQty: item.orderQty || '',
+              orderUnit: (item.orderUnit || 'Pcs') as QuantityUnit,
+              orderBoxTotal: item.orderBoxTotal || '',
+              companyName: item.companyName || '',
+            }))
           : [createEmptyReqRow(1)]
       );
       setReqError('');
@@ -505,7 +578,17 @@ export function EmployeePanel({
       setExpDate(draft.date || getTodayISO());
       setExpRows(
         draft.items.length > 0
-          ? draft.items.map((item, idx) => ({ ...item, sl: idx + 1 }))
+          ? draft.items.map((item, idx) => ({
+              id: item.id || generateId('er'),
+              sl: idx + 1,
+              productName: item.productName || '',
+              barcode: item.barcode || '',
+              qty: item.qty || '',
+              commentType: (item.commentType || '') as ExpiredCommentType,
+              expiryDate: item.expiryDate || '',
+              comment: item.comment || '',
+              companyName: item.companyName || '',
+            }))
           : [createEmptyExpRow(1)]
       );
       setExpError('');
@@ -514,19 +597,24 @@ export function EmployeePanel({
     }
   }
 
-  function handleSubmitExpired(e: FormEvent) {
+  async function handleSubmitExpired(e: FormEvent) {
     e.preventDefault();
+    if (isSubmittingExp) return;
     setExpError('');
 
     const filled = expRows.filter((r) => r.productName.trim().length > 0);
     if (filled.length === 0) {
-      setExpError('Please enter at least one expired or stock-out medicine.');
+      showExpError(
+        isMixed
+          ? 'সাবমিট করার আগে অন্তত একটি ওষুধের নাম লিখুন।'
+          : 'Please enter at least one expired or stock-out medicine.'
+      );
       return;
     }
 
     const missingQty = filled.find((r) => !r.qty.trim() || Number(r.qty) <= 0);
     if (missingQty) {
-      setExpError(`Please enter a valid Qty for "${missingQty.productName}".`);
+      showExpError(`Please enter a valid Qty for "${missingQty.productName}".`);
       return;
     }
 
@@ -534,7 +622,7 @@ export function EmployeePanel({
       (r) => r.commentType !== 'expired' && r.commentType !== 'damage'
     );
     if (missingCommentType) {
-      setExpError(
+      showExpError(
         `Please select Expired or Damage in Comment for "${missingCommentType.productName}".`
       );
       return;
@@ -544,7 +632,7 @@ export function EmployeePanel({
       (r) => r.commentType === 'expired' && !r.expiryDate?.trim()
     );
     if (missingExpiryDate) {
-      setExpError(
+      showExpError(
         `Please enter the Expiry Date for "${missingExpiryDate.productName}".`
       );
       return;
@@ -552,7 +640,7 @@ export function EmployeePanel({
 
     const missingCompany = filled.find((r) => !r.companyName?.trim());
     if (missingCompany) {
-      setExpError(
+      showExpError(
         `Please select a Company Name for "${missingCompany.productName}".`
       );
       return;
@@ -600,14 +688,29 @@ export function EmployeePanel({
       items: cleanedRows,
     };
 
-    onSubmitRequest(newExp);
-    if (editingExpDraftId) {
-      onDeleteDraft(editingExpDraftId);
+    setIsSubmittingExp(true);
+    try {
+      const result = await onSubmitRequest(newExp);
+      if (!result.ok) {
+        showExpError(
+          result.error ||
+            (isMixed
+              ? 'সাবমিট করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
+              : 'Failed to submit expired medicine list. Please try again.')
+        );
+        return;
+      }
+      const savedRefNo = result.request?.refNo || newExp.refNo;
+      if (editingExpDraftId) {
+        onDeleteDraft(editingExpDraftId);
+      }
+      onNotify('success', `Expired Medicine List ${savedRefNo} sent to Manager's Inbox.`);
+      resetExpForm();
+      setHistoryFilter('pending');
+      setActiveTab('approved');
+    } finally {
+      setIsSubmittingExp(false);
     }
-    onNotify('success', `Expired Medicine List ${newExp.refNo} sent to Manager's Inbox.`);
-    resetExpForm();
-    setHistoryFilter('pending');
-    setActiveTab('approved');
   }
 
   const pageTitles: Record<EmployeeTab, string> = {
@@ -974,6 +1077,7 @@ export function EmployeePanel({
 
           {reqError && (
             <p
+              ref={reqErrorRef}
               role="alert"
               className="mt-4 text-xs font-medium text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-md px-3 py-2.5"
             >
@@ -985,7 +1089,8 @@ export function EmployeePanel({
             <button
               type="button"
               onClick={resetReqForm}
-              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] hover:bg-[#F6F8F7] rounded-md cursor-pointer"
+              disabled={isSubmittingReq}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] hover:bg-[#F6F8F7] disabled:opacity-50 rounded-md cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Reset Form
@@ -993,17 +1098,25 @@ export function EmployeePanel({
             <button
               type="button"
               onClick={handleSaveReqDraft}
-              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer"
+              disabled={isSubmittingReq}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               {isMixed ? 'ড্রাফট সেভ করুন' : 'Save Draft'}
             </button>
             <button
               type="submit"
-              className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md transition-colors cursor-pointer"
+              disabled={isSubmittingReq}
+              className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              {isMixed ? 'Submit for Approval (পাঠান)' : 'Submit for Approval'}
+              {isSubmittingReq
+                ? isMixed
+                  ? 'পাঠানো হচ্ছে...'
+                  : 'Submitting...'
+                : isMixed
+                  ? 'Submit for Approval (পাঠান)'
+                  : 'Submit for Approval'}
             </button>
           </div>
         </form>
@@ -1167,6 +1280,12 @@ export function EmployeePanel({
                         <option value="">
                           {isMixed ? 'কোম্পানি নির্বাচন...' : '-- Select Company --'}
                         </option>
+                        {row.companyName &&
+                          !companies.some(
+                            (c) => c.toLowerCase() === (row.companyName || '').toLowerCase()
+                          ) && (
+                            <option value={row.companyName}>{row.companyName}</option>
+                          )}
                         {companies.map((c) => (
                           <option key={c} value={c}>
                             {c}
@@ -1249,6 +1368,7 @@ export function EmployeePanel({
 
           {expError && (
             <p
+              ref={expErrorRef}
               role="alert"
               className="mt-4 text-xs font-medium text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-md px-3 py-2.5"
             >
@@ -1260,7 +1380,8 @@ export function EmployeePanel({
             <button
               type="button"
               onClick={resetExpForm}
-              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] hover:bg-[#F6F8F7] rounded-md cursor-pointer"
+              disabled={isSubmittingExp}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] hover:bg-[#F6F8F7] disabled:opacity-50 rounded-md cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Reset Form
@@ -1268,17 +1389,25 @@ export function EmployeePanel({
             <button
               type="button"
               onClick={handleSaveExpDraft}
-              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer"
+              disabled={isSubmittingExp}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               {isMixed ? 'ড্রাফট সেভ করুন' : 'Save Draft'}
             </button>
             <button
               type="submit"
-              className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md transition-colors cursor-pointer"
+              disabled={isSubmittingExp}
+              className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              {isMixed ? 'Submit for Approval (পাঠান)' : 'Submit for Approval'}
+              {isSubmittingExp
+                ? isMixed
+                  ? 'পাঠানো হচ্ছে...'
+                  : 'Submitting...'
+                : isMixed
+                  ? 'Submit for Approval (পাঠান)'
+                  : 'Submit for Approval'}
             </button>
           </div>
         </form>

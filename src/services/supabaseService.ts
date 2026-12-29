@@ -9,10 +9,13 @@ import {
   UserRole,
 } from '../types';
 
+import { generateRefNoFromList } from '../utils/storage';
+
 export interface ServiceResult<T = void> {
   ok: boolean;
   data?: T;
   error?: string;
+  code?: string;
 }
 
 interface DbUserRow {
@@ -221,7 +224,59 @@ export async function insertRequestInSupabase(req: MedicineRequest): Promise<Ser
     return { ok: false, error: 'Draft requests are stored locally and cannot be inserted.' };
   }
   const { error } = await supabase.from('mh_requests').insert(mapRequestToDb(req));
-  return error ? { ok: false, error: error.message } : { ok: true };
+  return error ? { ok: false, error: error.message, code: error.code } : { ok: true };
+}
+
+export async function insertRequestWithUniqueRefNo(
+  req: MedicineRequest
+): Promise<ServiceResult<MedicineRequest>> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+  if (req.status === 'draft') {
+    return { ok: false, error: 'Draft requests are stored locally and cannot be inserted.' };
+  }
+
+  const usedRefNos = new Set<string>();
+  const { data: existingRows, error: fetchError } = await supabase
+    .from('mh_requests')
+    .select('ref_no')
+    .eq('type', req.type);
+
+  if (fetchError) {
+    return { ok: false, error: fetchError.message, code: fetchError.code };
+  }
+
+  if (Array.isArray(existingRows)) {
+    for (const row of existingRows as { ref_no?: string }[]) {
+      if (row.ref_no) usedRefNos.add(row.ref_no);
+    }
+  }
+
+  let candidateRefNo =
+    req.refNo && !usedRefNos.has(req.refNo)
+      ? req.refNo
+      : generateRefNoFromList(req.type, Array.from(usedRefNos));
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const candidate: MedicineRequest = { ...req, refNo: candidateRefNo };
+    const { error } = await supabase.from('mh_requests').insert(mapRequestToDb(candidate));
+    if (!error) {
+      return { ok: true, data: candidate };
+    }
+    const isDuplicateRef =
+      error.code === '23505' ||
+      error.message.toLowerCase().includes('mh_requests_ref_no') ||
+      error.message.toLowerCase().includes('duplicate key');
+    if (!isDuplicateRef) {
+      return { ok: false, error: error.message, code: error.code };
+    }
+    usedRefNos.add(candidateRefNo);
+    candidateRefNo = generateRefNoFromList(req.type, Array.from(usedRefNos));
+  }
+
+  return {
+    ok: false,
+    error: 'Could not assign a unique reference number. Please try again.',
+  };
 }
 
 export async function updateRequestStatusInSupabase(

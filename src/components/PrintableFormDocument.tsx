@@ -5,13 +5,16 @@ import { FormHeader } from './FormHeader';
 interface PrintableFormDocumentProps {
   request: MedicineRequest;
   staffSignatureFallback?: string;
+  managerSignatureFallback?: string;
 }
 
 export function PrintableFormDocument({
   request,
   staffSignatureFallback,
+  managerSignatureFallback,
 }: PrintableFormDocumentProps) {
   const staffSignatureSrc = request.staffSignature || staffSignatureFallback;
+  const managerSignatureSrc = request.approvedBySignature || managerSignatureFallback;
   const isRequisition = request.type === 'requisition';
   const expiredTotalQty =
     request.type === 'expired'
@@ -259,9 +262,9 @@ export function PrintableFormDocument({
 
         <div className="text-center">
           <div className="h-16 flex items-end justify-center pb-1">
-            {request.status === 'approved' && request.approvedBySignature ? (
+            {request.status === 'approved' && managerSignatureSrc ? (
               <img
-                src={request.approvedBySignature}
+                src={managerSignatureSrc}
                 alt={`${request.approvedByName || 'Manager'} signature`}
                 referrerPolicy="no-referrer"
                 className="max-h-14 max-w-[200px] object-contain"

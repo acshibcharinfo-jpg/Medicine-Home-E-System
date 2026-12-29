@@ -7,7 +7,7 @@ export const BRAND_INFO = {
   email: 'medicinehome7930@gmail',
 } as const;
 
-const STORAGE_KEYS = {
+export const STORAGE_KEYS = {
   users: 'mh_users_v2',
   requests: 'mh_requests_v2',
   companies: 'mh_companies_v2',
@@ -354,8 +354,17 @@ export function loadRequests(): MedicineRequest[] {
   return existing;
 }
 
+function stripDuplicateSignatures(items: MedicineRequest[]): MedicineRequest[] {
+  return items.map((item) => ({
+    ...item,
+    staffSignature: undefined,
+    approvedBySignature: undefined,
+  }));
+}
+
 export function saveRequests(requests: MedicineRequest[]): boolean {
-  return safeWriteJson(STORAGE_KEYS.requests, requests);
+  if (safeWriteJson(STORAGE_KEYS.requests, requests)) return true;
+  return safeWriteJson(STORAGE_KEYS.requests, stripDuplicateSignatures(requests));
 }
 
 export function loadDrafts(): MedicineRequest[] {
@@ -367,7 +376,7 @@ export function loadDrafts(): MedicineRequest[] {
 }
 
 export function saveDrafts(drafts: MedicineRequest[]): boolean {
-  return safeWriteJson(STORAGE_KEYS.drafts, drafts);
+  return safeWriteJson(STORAGE_KEYS.drafts, stripDuplicateSignatures(drafts));
 }
 
 export function loadCompanies(): string[] {
@@ -451,15 +460,56 @@ export function generateId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function generateRefNo(type: 'requisition' | 'expired', existing: MedicineRequest[]): string {
+function nextSequenceNumber(existingRefNos: string[], prefix: string): number {
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^${escaped}(\\d+)$`, 'i');
+  let maxNum = 0;
+  for (const ref of existingRefNos) {
+    const match = ref.trim().match(pattern);
+    if (!match) continue;
+    const num = Number.parseInt(match[1], 10);
+    if (Number.isFinite(num) && num > maxNum) {
+      maxNum = num;
+    }
+  }
+  return maxNum + 1;
+}
+
+export function generateRefNoFromList(
+  type: 'requisition' | 'expired',
+  existingRefNos: string[]
+): string {
   const year = new Date().getFullYear();
-  const prefix = type === 'requisition' ? 'REQ' : 'EXP';
-  const count = existing.filter((r) => r.type === type).length + 1;
-  return `${prefix}-${year}-${String(count).padStart(3, '0')}`;
+  const prefix = `${type === 'requisition' ? 'REQ' : 'EXP'}-${year}-`;
+  const nextNum = nextSequenceNumber(existingRefNos, prefix);
+  return `${prefix}${String(nextNum).padStart(3, '0')}`;
+}
+
+export function generateRefNo(type: 'requisition' | 'expired', existing: MedicineRequest[]): string {
+  return generateRefNoFromList(
+    type,
+    existing.map((r) => r.refNo)
+  );
+}
+
+export function generateDraftRefNo(
+  type: 'requisition' | 'expired',
+  existingDrafts: MedicineRequest[]
+): string {
+  const prefix = type === 'requisition' ? 'DRF-REQ-' : 'DRF-EXP-';
+  const nextNum = nextSequenceNumber(
+    existingDrafts.map((d) => d.refNo),
+    prefix
+  );
+  return `${prefix}${String(nextNum).padStart(3, '0')}`;
 }
 
 export function getTodayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export function formatDisplayDate(isoDate: string): string {

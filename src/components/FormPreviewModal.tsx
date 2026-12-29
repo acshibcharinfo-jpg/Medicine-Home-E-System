@@ -7,6 +7,7 @@ interface FormPreviewModalProps {
   request: MedicineRequest;
   currentUser: User;
   staffSignatureFallback?: string;
+  managerSignatureFallback?: string;
   canReview?: boolean;
   onClose: () => void;
   onPrint: (request: MedicineRequest) => void;
@@ -19,6 +20,7 @@ export function FormPreviewModal({
   request,
   currentUser,
   staffSignatureFallback,
+  managerSignatureFallback,
   canReview = false,
   onClose,
   onPrint,
@@ -96,6 +98,7 @@ export function FormPreviewModal({
           <PrintableFormDocument
             request={request}
             staffSignatureFallback={staffSignatureFallback}
+            managerSignatureFallback={managerSignatureFallback}
           />
         </div>
 
