@@ -28,6 +28,7 @@ export interface RequisitionRow {
   stockUnit?: QuantityUnit;
   orderQty: string;
   orderUnit?: QuantityUnit;
+  orderBoxTotal?: string; // Total pieces in the box(es) when orderUnit === 'Box'
   companyName: string;
 }
 
@@ -42,6 +43,7 @@ export interface ExpiredRow {
   commentType?: ExpiredCommentType;
   expiryDate?: string; // YYYY-MM-DD when commentType === 'expired'
   comment: string;
+  companyName?: string;
 }
 
 export interface RequisitionRequest {

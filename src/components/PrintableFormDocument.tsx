@@ -22,15 +22,22 @@ export function PrintableFormDocument({
     if (request.type !== 'requisition') return '';
     let pcs = 0;
     let box = 0;
+    let boxTotalPcs = 0;
     request.items.forEach((item) => {
       const qty = Number(item.orderQty) || 0;
       const unit = item.orderUnit || 'Pcs';
-      if (unit === 'Box') box += qty;
-      else pcs += qty;
+      if (unit === 'Box') {
+        box += qty;
+        boxTotalPcs += Number(item.orderBoxTotal) || 0;
+      } else {
+        pcs += qty;
+      }
     });
     const parts: string[] = [];
     if (pcs > 0) parts.push(`${pcs} Pcs`);
-    if (box > 0) parts.push(`${box} Box`);
+    if (box > 0) {
+      parts.push(boxTotalPcs > 0 ? `${box} Box (Total: ${boxTotalPcs} Pcs)` : `${box} Box`);
+    }
     return parts.length > 0 ? parts.join(', ') : '0 Pcs';
   })();
 
@@ -142,7 +149,16 @@ export function PrintableFormDocument({
                     {row.stockQty || '0'} {row.stockUnit || 'Pcs'}
                   </td>
                   <td className="border border-[#C5D1CC] px-2.5 py-2 text-right font-semibold tabular-nums text-[#0F1D18] whitespace-nowrap">
-                    {row.orderQty} {row.orderUnit || 'Pcs'}
+                    <div>
+                      {row.orderQty} {row.orderUnit || 'Pcs'}
+                    </div>
+                    {row.orderUnit === 'Box' &&
+                      row.orderBoxTotal &&
+                      Number(row.orderBoxTotal) > 0 && (
+                        <div className="text-[11px] font-normal text-[#556A62]">
+                          (Total: {row.orderBoxTotal} Pcs)
+                        </div>
+                      )}
                   </td>
                   <td className="border border-[#C5D1CC] px-2.5 py-2 text-[#2C3E37]">
                     {row.companyName || '—'}
@@ -184,6 +200,9 @@ export function PrintableFormDocument({
                 <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold">
                   Comment
                 </th>
+                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold">
+                  Company Name
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -213,6 +232,9 @@ export function PrintableFormDocument({
                     <td className="border border-[#C5D1CC] px-2.5 py-2 text-[#2C3E37]">
                       {formattedComment}
                     </td>
+                    <td className="border border-[#C5D1CC] px-2.5 py-2 text-[#2C3E37]">
+                      {row.companyName || request.companyName || '—'}
+                    </td>
                   </tr>
                 );
               })}
@@ -226,7 +248,7 @@ export function PrintableFormDocument({
                 <td className="border border-[#C5D1CC] px-2.5 py-2 text-right font-bold tabular-nums text-[#0F1D18]">
                   {expiredTotalQty}
                 </td>
-                <td className="border border-[#C5D1CC] px-2.5 py-2 text-xs text-[#556A62]">
+                <td colSpan={2} className="border border-[#C5D1CC] px-2.5 py-2 text-xs text-[#556A62]">
                   {request.items.length} line item(s)
                 </td>
               </tr>

@@ -58,6 +58,7 @@ function createEmptyReqRow(sl: number): RequisitionRow {
     stockUnit: 'Pcs',
     orderQty: '',
     orderUnit: 'Pcs',
+    orderBoxTotal: '',
     companyName: '',
   };
 }
@@ -72,6 +73,7 @@ function createEmptyExpRow(sl: number): ExpiredRow {
     commentType: '',
     expiryDate: '',
     comment: '',
+    companyName: '',
   };
 }
 
@@ -102,7 +104,6 @@ export function EmployeePanel({
 
   // Expired Medicine form state
   const [expDate, setExpDate] = useState<string>(getTodayISO());
-  const [expCompany, setExpCompany] = useState<string>('');
   const [customCompany, setCustomCompany] = useState<string>('');
   const [showCustomCompany, setShowCustomCompany] = useState(false);
   const [expRows, setExpRows] = useState<ExpiredRow[]>([
@@ -174,7 +175,15 @@ export function EmployeePanel({
 
   // Requisition table handlers
   function updateReqRow(rowId: string, field: keyof Omit<RequisitionRow, 'id' | 'sl'>, val: string) {
-    setReqRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, [field]: val } : r)));
+    setReqRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        if (field === 'orderUnit' && val !== 'Box') {
+          return { ...r, orderUnit: val as QuantityUnit, orderBoxTotal: '' };
+        }
+        return { ...r, [field]: val };
+      })
+    );
   }
 
   function addReqRow() {
@@ -220,6 +229,8 @@ export function EmployeePanel({
       stockUnit: (r.stockUnit || 'Pcs') as QuantityUnit,
       orderQty: r.orderQty.trim(),
       orderUnit: (r.orderUnit || 'Pcs') as QuantityUnit,
+      orderBoxTotal:
+        r.orderUnit === 'Box' && r.orderBoxTotal?.trim() ? r.orderBoxTotal.trim() : undefined,
       companyName: r.companyName.trim(),
     }));
 
@@ -306,7 +317,6 @@ export function EmployeePanel({
     const trimmed = customCompany.trim();
     if (!trimmed) return;
     onAddCompany(trimmed);
-    setExpCompany(trimmed);
     setCustomCompany('');
     setShowCustomCompany(false);
     onNotify('info', `Added "${trimmed}" to company list.`);
@@ -314,7 +324,6 @@ export function EmployeePanel({
 
   function resetExpForm() {
     setExpDate(getTodayISO());
-    setExpCompany('');
     setCustomCompany('');
     setShowCustomCompany(false);
     setExpRows([createEmptyExpRow(1), createEmptyExpRow(2), createEmptyExpRow(3)]);
@@ -324,15 +333,6 @@ export function EmployeePanel({
   function handleSubmitExpired(e: FormEvent) {
     e.preventDefault();
     setExpError('');
-
-    const finalCompany = (showCustomCompany && customCompany.trim()
-      ? customCompany.trim()
-      : expCompany.trim());
-
-    if (!finalCompany) {
-      setExpError('Please select or add a Company Name.');
-      return;
-    }
 
     const filled = expRows.filter((r) => r.productName.trim().length > 0);
     if (filled.length === 0) {
@@ -366,7 +366,13 @@ export function EmployeePanel({
       return;
     }
 
-    onAddCompany(finalCompany);
+    const missingCompany = filled.find((r) => !r.companyName?.trim());
+    if (missingCompany) {
+      setExpError(
+        `Please select a Company Name for "${missingCompany.productName}".`
+      );
+      return;
+    }
 
     const cleanedRows: ExpiredRow[] = filled.map((r, idx) => {
       const commentType = r.commentType === 'damage' ? 'damage' : 'expired';
@@ -377,6 +383,7 @@ export function EmployeePanel({
           : commentType === 'expired'
             ? 'Expired'
             : 'Damage';
+      const rowCompany = (r.companyName || '').trim();
       return {
         ...r,
         sl: idx + 1,
@@ -386,8 +393,14 @@ export function EmployeePanel({
         commentType,
         expiryDate,
         comment,
+        companyName: rowCompany,
       };
     });
+
+    const uniqueCompanies = Array.from(
+      new Set(cleanedRows.map((r) => r.companyName).filter((c): c is string => Boolean(c)))
+    );
+    uniqueCompanies.forEach((company) => onAddCompany(company));
 
     const newExp: ExpiredRequest = {
       id: generateId('exp'),
@@ -397,7 +410,7 @@ export function EmployeePanel({
       staffId: currentUser.id,
       staffName: currentUser.fullName,
       staffSignature: currentUser.signatureDataUrl,
-      companyName: finalCompany,
+      companyName: uniqueCompanies.join(', '),
       date: expDate || getTodayISO(),
       submittedAt: new Date().toISOString(),
       items: cleanedRows,
@@ -590,7 +603,7 @@ export function EmployeePanel({
                 <option key={c} value={c} />
               ))}
             </datalist>
-            <table className="w-full min-w-[860px] border-collapse text-sm">
+            <table className="w-full min-w-[890px] border-collapse text-sm">
               <thead>
                 <tr className="bg-[#F2F8F6] text-[#0B3B2E] text-xs font-semibold">
                   <th className="border-b border-r border-[#C5D1CC] px-2 py-2.5 text-center w-12">
@@ -605,7 +618,7 @@ export function EmployeePanel({
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-40">
                     {isMixed ? 'Stock Qty (পিস/বক্স)' : 'Stock Quantity'}
                   </th>
-                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-40">
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-44">
                     {isMixed ? 'Order Qty (পিস/বক্স)' : 'Order Quantity'}
                   </th>
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-44">
@@ -618,8 +631,8 @@ export function EmployeePanel({
               </thead>
               <tbody className="divide-y divide-[#DCE3E0]">
                 {reqRows.map((row) => (
-                  <tr key={row.id} className="bg-white">
-                    <td className="border-r border-[#DCE3E0] px-2 py-2 text-center font-mono text-xs text-[#556A62] tabular-nums">
+                  <tr key={row.id} className="bg-white align-top">
+                    <td className="border-r border-[#DCE3E0] px-2 py-3 text-center font-mono text-xs text-[#556A62] tabular-nums">
                       {row.sl}
                     </td>
                     <td className="border-r border-[#DCE3E0] p-1">
@@ -685,6 +698,24 @@ export function EmployeePanel({
                           <option value="Box">{isMixed ? 'বক্স' : 'Box'}</option>
                         </select>
                       </div>
+                      {row.orderUnit === 'Box' && (
+                        <div className="flex items-center gap-1 mt-1 px-0.5">
+                          <span className="text-[11px] text-[#556A62] whitespace-nowrap shrink-0">
+                            {isMixed ? 'মোট পিস:' : 'Total pcs:'}
+                          </span>
+                          <input
+                            type="number"
+                            min="1"
+                            aria-label={`Total pieces in box for row ${row.sl}`}
+                            value={row.orderBoxTotal || ''}
+                            onChange={(e) =>
+                              updateReqRow(row.id, 'orderBoxTotal', e.target.value)
+                            }
+                            placeholder="0"
+                            className="w-full min-w-[48px] h-7 px-1.5 text-xs text-right bg-[#F9FBFA] border border-[#DCE3E0] rounded text-[#0F1D18] placeholder:text-[#9AAEA6] focus:border-[#0B6B53] outline-none tabular-nums"
+                          />
+                        </div>
+                      )}
                     </td>
                     <td className="border-r border-[#DCE3E0] p-1">
                       <input
@@ -723,25 +754,6 @@ export function EmployeePanel({
               <Plus className="w-4 h-4" />
               Add Row (+)
             </button>
-            <p className="text-xs text-[#556A62] tabular-nums">
-              {reqRows.filter((r) => r.productName.trim()).length} filled · Total order qty:{' '}
-              <strong className="text-[#0F1D18]">
-                {(() => {
-                  const pcs = reqRows.reduce(
-                    (s, r) => s + ((r.orderUnit || 'Pcs') === 'Pcs' ? Number(r.orderQty) || 0 : 0),
-                    0
-                  );
-                  const box = reqRows.reduce(
-                    (s, r) => s + (r.orderUnit === 'Box' ? Number(r.orderQty) || 0 : 0),
-                    0
-                  );
-                  const parts: string[] = [];
-                  if (pcs > 0) parts.push(`${pcs} Pcs`);
-                  if (box > 0) parts.push(`${box} Box`);
-                  return parts.length > 0 ? parts.join(', ') : '0';
-                })()}
-              </strong>
-            </p>
           </div>
 
           {reqError && (
@@ -777,7 +789,7 @@ export function EmployeePanel({
       {activeTab === 'expired' && (
         <form
           onSubmit={handleSubmitExpired}
-          className="bg-white border border-[#DCE3E0] rounded-lg p-5 sm:p-8 max-w-[1000px] mx-auto"
+          className="bg-white border border-[#DCE3E0] rounded-lg p-5 sm:p-8 max-w-[1080px] mx-auto"
         >
           <FormHeader compact />
 
@@ -817,63 +829,9 @@ export function EmployeePanel({
             </div>
           </div>
 
-          {/* Select Company Name */}
-          <div className="mb-6 p-4 bg-[#F9FBFA] border border-[#DCE3E0] rounded-md">
-            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-              <div className="flex-1">
-                <label
-                  htmlFor="exp-company-select"
-                  className="block text-xs font-semibold text-[#2C3E37] mb-1.5"
-                >
-                  Select Company Name (কোম্পানির নাম নির্বাচন করুন)
-                </label>
-                {!showCustomCompany ? (
-                  <select
-                    id="exp-company-select"
-                    value={expCompany}
-                    onChange={(e) => setExpCompany(e.target.value)}
-                    className="w-full h-10 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none"
-                  >
-                    <option value="">-- Select Company --</option>
-                    {companies.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="exp-company-select"
-                      type="text"
-                      value={customCompany}
-                      onChange={(e) => setCustomCompany(e.target.value)}
-                      placeholder="Enter new company name"
-                      className="flex-1 h-10 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleSaveCustomCompany}
-                      className="h-10 px-4 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md cursor-pointer whitespace-nowrap"
-                    >
-                      Save
-                    </button>
-                  </div>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCustomCompany((prev) => !prev)}
-                className="h-10 px-3.5 text-xs font-medium text-[#0B3B2E] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded-md transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {showCustomCompany ? 'Choose from list' : '+ Add Custom Company'}
-              </button>
-            </div>
-          </div>
-
           {/* Dynamic Table */}
           <div className="overflow-x-auto border border-[#C5D1CC] rounded-md">
-            <table className="w-full min-w-[780px] border-collapse text-sm">
+            <table className="w-full min-w-[940px] border-collapse text-sm">
               <thead>
                 <tr className="bg-[#F2F8F6] text-[#0B3B2E] text-xs font-semibold">
                   <th className="border-b border-r border-[#C5D1CC] px-2 py-2.5 text-center w-12">
@@ -882,7 +840,7 @@ export function EmployeePanel({
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left">
                     Product Name
                   </th>
-                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-36">
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-32">
                     Barcode
                   </th>
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-right w-20">
@@ -890,6 +848,9 @@ export function EmployeePanel({
                   </th>
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-72">
                     {isMixed ? 'Comment (Expired / Damage)' : 'Comment'}
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-52">
+                    {isMixed ? 'Select Company Name' : 'Company Name'}
                   </th>
                   <th className="border-b border-[#C5D1CC] px-2 py-2.5 text-center w-12">
                     Row
@@ -955,6 +916,23 @@ export function EmployeePanel({
                         )}
                       </div>
                     </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <select
+                        aria-label={`Company name for row ${row.sl}`}
+                        value={row.companyName || ''}
+                        onChange={(e) => updateExpRow(row.id, 'companyName', e.target.value)}
+                        className="w-full h-9 px-2 text-xs font-medium bg-white border border-[#DCE3E0] rounded text-[#0F1D18] focus:border-[#0B6B53] outline-none cursor-pointer"
+                      >
+                        <option value="">
+                          {isMixed ? 'কোম্পানি নির্বাচন...' : '-- Select Company --'}
+                        </option>
+                        {companies.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
                     <td className="p-1 text-center">
                       <button
                         type="button"
@@ -974,14 +952,52 @@ export function EmployeePanel({
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={addExpRow}
-              className="h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Add Row (+)
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={addExpRow}
+                className="h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Add Row (+)
+              </button>
+              {!showCustomCompany ? (
+                <button
+                  type="button"
+                  onClick={() => setShowCustomCompany(true)}
+                  className="h-9 px-3 text-xs font-medium text-[#0B3B2E] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  + Add Custom Company
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={customCompany}
+                    onChange={(e) => setCustomCompany(e.target.value)}
+                    placeholder="New company name"
+                    className="h-9 px-2.5 text-xs bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-44"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCustomCompany}
+                    className="h-9 px-3 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md cursor-pointer whitespace-nowrap"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCustomCompany(false);
+                      setCustomCompany('');
+                    }}
+                    className="h-9 px-2.5 text-xs font-medium text-[#556A62] hover:text-[#0F1D18] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
             <p className="text-xs text-[#556A62] tabular-nums">
               {expRows.filter((r) => r.productName.trim()).length} filled · Total qty:{' '}
               <strong className="text-[#0F1D18]">
