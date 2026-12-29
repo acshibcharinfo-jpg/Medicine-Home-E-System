@@ -15,8 +15,9 @@ import {
   Building2,
   Plus,
   RotateCcw,
+  User as UserIcon,
 } from 'lucide-react';
-import { MedicineRequest, UiLanguage, User, UserRole } from '../types';
+import { MedicineRequest, User, UserRole } from '../types';
 import {
   DEFAULT_COMPANIES,
   formatDisplayDate,
@@ -24,6 +25,7 @@ import {
   generateId,
   isDefaultCompany,
   readImageAsDataUrl,
+  readProfilePhotoAsDataUrl,
 } from '../utils/storage';
 import { AppShell, NavItem } from './AppShell';
 
@@ -32,8 +34,6 @@ interface AdminPanelProps {
   users: User[];
   requests: MedicineRequest[];
   companies: string[];
-  language: UiLanguage;
-  onToggleLanguage: () => void;
   onLogout: () => void;
   onCreateUser: (user: User) => void;
   onUpdateUser: (user: User) => void;
@@ -54,6 +54,7 @@ interface UserFormState {
   mobile: string;
   password: string;
   signatureDataUrl: string;
+  photoDataUrl: string;
   isActive: boolean;
 }
 
@@ -63,6 +64,7 @@ const EMPTY_FORM: UserFormState = {
   mobile: '',
   password: '',
   signatureDataUrl: '',
+  photoDataUrl: '',
   isActive: true,
 };
 
@@ -71,8 +73,6 @@ export function AdminPanel({
   users,
   requests,
   companies,
-  language,
-  onToggleLanguage,
   onLogout,
   onCreateUser,
   onUpdateUser,
@@ -86,7 +86,6 @@ export function AdminPanel({
   onDownloadRequest,
   onNotify,
 }: AdminPanelProps) {
-  const isMixed = language === 'mixed';
   const [activeTab, setActiveTab] = useState<'users' | 'companies' | 'requests'>('users');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'employee' | 'manager'>('all');
@@ -97,6 +96,7 @@ export function AdminPanel({
   const [formError, setFormError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const [newCompanyName, setNewCompanyName] = useState('');
   const [companyError, setCompanyError] = useState('');
@@ -180,19 +180,19 @@ export function AdminPanel({
   const navItems: NavItem[] = [
     {
       id: 'users',
-      label: isMixed ? 'Users (ইউজার)' : 'User Accounts',
+      label: 'User Accounts',
       icon: <Users className="w-4 h-4" />,
       count: manageableUsers.length,
     },
     {
       id: 'companies',
-      label: isMixed ? 'Companies (কোম্পানি)' : 'Companies',
+      label: 'Companies',
       icon: <Building2 className="w-4 h-4" />,
       count: companies.length,
     },
     {
       id: 'requests',
-      label: isMixed ? 'All Forms (সকল ফর্ম)' : 'All Forms Archive',
+      label: 'All Forms Archive',
       icon: <FileText className="w-4 h-4" />,
       count: requests.length,
     },
@@ -230,6 +230,7 @@ export function AdminPanel({
       mobile: user.mobile,
       password: user.password,
       signatureDataUrl: user.signatureDataUrl || '',
+      photoDataUrl: user.photoDataUrl || '',
       isActive: user.isActive,
     });
     setFormError('');
@@ -247,6 +248,19 @@ export function AdminPanel({
       setFormError(err instanceof Error ? err.message : 'Failed to upload image.');
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
+  }
+
+  async function handlePhotoUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError('');
+    try {
+      const dataUrl = await readProfilePhotoAsDataUrl(file);
+      setForm((prev) => ({ ...prev, photoDataUrl: dataUrl }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to upload profile photo.');
+    }
+    if (photoInputRef.current) photoInputRef.current.value = '';
   }
 
   function handleSaveUser(e: FormEvent) {
@@ -291,6 +305,7 @@ export function AdminPanel({
         mobile,
         password,
         signatureDataUrl: form.signatureDataUrl || undefined,
+        photoDataUrl: form.photoDataUrl || undefined,
         isActive: form.isActive,
       };
       onUpdateUser(updated);
@@ -303,6 +318,7 @@ export function AdminPanel({
         mobile,
         password,
         signatureDataUrl: form.signatureDataUrl || undefined,
+        photoDataUrl: form.photoDataUrl || undefined,
         isActive: true,
         createdAt: new Date().toISOString(),
       };
@@ -330,24 +346,16 @@ export function AdminPanel({
   return (
     <AppShell
       currentUser={currentUser}
-      language={language}
-      onToggleLanguage={onToggleLanguage}
       onLogout={onLogout}
       navItems={navItems}
       activeTab={activeTab}
       onSelectTab={(id) => setActiveTab(id as 'users' | 'companies' | 'requests')}
       pageTitle={
         activeTab === 'users'
-          ? isMixed
-            ? 'Admin Panel — User Accounts (অ্যাকাউন্ট ম্যানেজমেন্ট)'
-            : 'Admin Panel — User Accounts'
+          ? 'Admin Panel — User Accounts'
           : activeTab === 'companies'
-            ? isMixed
-              ? 'Companies (কোম্পানি তালিকা)'
-              : 'Companies Directory'
-            : isMixed
-              ? 'All Forms Archive (সকল ফর্ম)'
-              : 'All Forms Archive'
+            ? 'Companies Directory'
+            : 'All Forms Archive'
       }
       headerAction={
         <div className="flex items-center gap-2">
@@ -357,7 +365,7 @@ export function AdminPanel({
             className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#B91C1C] bg-white border border-[#FCA5A5] hover:bg-[#FEF2F2] rounded-md transition-colors cursor-pointer whitespace-nowrap"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            {isMixed ? 'Reset System' : 'Reset'}
+            Reset System
           </button>
           {activeTab === 'users' && (
             <button
@@ -366,7 +374,7 @@ export function AdminPanel({
               className="h-9 px-3.5 inline-flex items-center gap-1.5 bg-[#0B6B53] hover:bg-[#085441] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              {isMixed ? 'New Account' : 'Create User'}
+              Create User
             </button>
           )}
         </div>
@@ -463,10 +471,26 @@ export function AdminPanel({
                     filteredUsers.map((user) => (
                       <tr key={user.id} className="hover:bg-[#F9FBFA] transition-colors">
                         <td className="px-4 py-3">
-                          <p className="font-semibold text-[#0F1D18]">{user.fullName}</p>
-                          <p className="text-xs text-[#788C84] tabular-nums">
-                            Added {formatTimestamp(user.createdAt)}
-                          </p>
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-[#F2F8F6] border border-[#DCE3E0] overflow-hidden flex items-center justify-center shrink-0">
+                              {user.photoDataUrl ? (
+                                <img
+                                  src={user.photoDataUrl}
+                                  alt={user.fullName}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <UserIcon className="w-3.5 h-3.5 text-[#788C84]" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#0F1D18] truncate">{user.fullName}</p>
+                              <p className="text-xs text-[#788C84] tabular-nums">
+                                Added {formatTimestamp(user.createdAt)}
+                              </p>
+                            </div>
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-[#2C3E37] font-medium">
                           {renderRoleText(user.role)}
@@ -571,17 +595,13 @@ export function AdminPanel({
               </p>
             </div>
             <div className="bg-white border border-[#DCE3E0] rounded-lg px-5 py-4">
-              <p className="text-xs font-medium text-[#556A62]">
-                {isMixed ? 'Default Companies (ডিফল্ট)' : 'Default Companies'}
-              </p>
+              <p className="text-xs font-medium text-[#556A62]">Default Companies</p>
               <p className="text-2xl font-bold text-[#0B6B53] mt-1 tabular-nums">
                 {companyStats.defaultCount}
               </p>
             </div>
             <div className="bg-white border border-[#DCE3E0] rounded-lg px-5 py-4">
-              <p className="text-xs font-medium text-[#556A62]">
-                {isMixed ? 'Added by Admin / Staff' : 'Custom Companies'}
-              </p>
+              <p className="text-xs font-medium text-[#556A62]">Custom Companies</p>
               <p className="text-2xl font-bold text-[#0F1D18] mt-1 tabular-nums">
                 {companyStats.customCount}
               </p>
@@ -599,9 +619,7 @@ export function AdminPanel({
                   htmlFor="admin-new-company"
                   className="block text-xs font-semibold text-[#2C3E37] mb-1.5"
                 >
-                  {isMixed
-                    ? 'Add New Company (নতুন কোম্পানি যোগ করুন)'
-                    : 'Add New Company'}
+                  Add New Company
                 </label>
                 <input
                   id="admin-new-company"
@@ -620,7 +638,7 @@ export function AdminPanel({
                 className="h-10 px-4 inline-flex items-center justify-center gap-1.5 bg-[#0B6B53] hover:bg-[#085441] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
-                {isMixed ? 'Add Company' : 'Add Company'}
+                Add Company
               </button>
               {companyStats.missingDefaults > 0 && (
                 <button
@@ -898,9 +916,7 @@ export function AdminPanel({
           }}
         >
           <div className="w-full max-w-md bg-white border border-[#DCE3E0] rounded-lg p-6 space-y-4">
-            <h2 className="text-base font-bold text-[#0F1D18]">
-              {isMixed ? 'Reset System (সম্পূর্ণ সিস্টেম রিসেট)' : 'Reset System Data'}
-            </h2>
+            <h2 className="text-base font-bold text-[#0F1D18]">Reset System Data</h2>
             <p className="text-sm text-[#3B4E47] leading-relaxed">
               This will clear all submitted Requisitions and Expired Medicine Lists, restore the
               default company list ({DEFAULT_COMPANIES.length} companies), and reset user accounts
@@ -944,11 +960,7 @@ export function AdminPanel({
           <div className="w-full max-w-lg bg-white border border-[#DCE3E0] rounded-lg overflow-hidden my-6">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#DCE3E0]">
               <h2 className="text-base font-semibold text-[#0F1D18]">
-                {editingUser
-                  ? 'Edit Account'
-                  : isMixed
-                    ? 'Create User Account (নতুন অ্যাকাউন্ট তৈরি)'
-                    : 'Create User Account'}
+                {editingUser ? 'Edit Account' : 'Create User Account'}
               </h2>
               <button
                 type="button"
@@ -962,9 +974,7 @@ export function AdminPanel({
 
             <form onSubmit={handleSaveUser} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#2C3E37] mb-1.5">
-                  Role (পদবি)
-                </label>
+                <label className="block text-xs font-semibold text-[#2C3E37] mb-1.5">Role</label>
                 <div className="grid grid-cols-2 gap-2.5">
                   {(['employee', 'manager'] as const).map((r) => (
                     <button
@@ -988,7 +998,7 @@ export function AdminPanel({
                   htmlFor="user-fullname"
                   className="block text-xs font-semibold text-[#2C3E37] mb-1.5"
                 >
-                  Full Name (সম্পূর্ণ নাম)
+                  Full Name
                 </label>
                 <input
                   id="user-fullname"
@@ -1006,7 +1016,7 @@ export function AdminPanel({
                     htmlFor="user-mobile"
                     className="block text-xs font-semibold text-[#2C3E37] mb-1.5"
                   >
-                    Mobile Number (মোবাইল নম্বর)
+                    Mobile Number
                   </label>
                   <input
                     id="user-mobile"
@@ -1022,7 +1032,7 @@ export function AdminPanel({
                     htmlFor="user-password"
                     className="block text-xs font-semibold text-[#2C3E37] mb-1.5"
                   >
-                    Password (পাসওয়ার্ড)
+                    Password
                   </label>
                   <input
                     id="user-password"
@@ -1035,10 +1045,62 @@ export function AdminPanel({
                 </div>
               </div>
 
+              {/* Profile Photo Upload (Max 100 KB) */}
+              <div>
+                <label className="block text-xs font-semibold text-[#2C3E37] mb-1.5">
+                  User Profile Photo (Optional · Max 100 KB)
+                </label>
+                <div className="border border-dashed border-[#9AAEA6] rounded-md p-3.5 bg-[#F9FBFA] flex flex-col sm:flex-row items-center gap-4">
+                  <div className="w-16 h-16 rounded-full bg-white border border-[#DCE3E0] overflow-hidden flex items-center justify-center shrink-0">
+                    {form.photoDataUrl ? (
+                      <img
+                        src={form.photoDataUrl}
+                        alt="Profile preview"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <UserIcon className="w-6 h-6 text-[#9AAEA6]" />
+                    )}
+                  </div>
+                  <div className="flex-1 text-center sm:text-left space-y-1.5">
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/jpg,image/webp"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                      id="user-photo-file-input"
+                    />
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                      <label
+                        htmlFor="user-photo-file-input"
+                        className="h-8 px-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F1D18] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded-md cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        {form.photoDataUrl ? 'Replace Photo' : 'Upload Photo'}
+                      </label>
+                      {form.photoDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setForm((prev) => ({ ...prev, photoDataUrl: '' }))}
+                          className="h-8 px-2 text-xs font-medium text-[#B91C1C] hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#556A62]">
+                      PNG, JPG, or WebP format, max 100 KB.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               {/* Signature Upload */}
               <div>
                 <label className="block text-xs font-semibold text-[#2C3E37] mb-1.5">
-                  Signature Upload (PNG / JPG — সিগনেচার আপলোড)
+                  Signature Upload (PNG / JPG)
                 </label>
                 <div className="border border-dashed border-[#9AAEA6] rounded-md p-4 bg-[#F9FBFA] flex flex-col sm:flex-row items-center gap-4">
                   <div className="h-20 w-44 bg-white border border-[#DCE3E0] rounded flex items-center justify-center p-2 shrink-0">

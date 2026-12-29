@@ -4,8 +4,6 @@ export type RequestType = 'requisition' | 'expired';
 
 export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'draft';
 
-export type UiLanguage = 'mixed' | 'en';
-
 export interface User {
   id: string;
   role: UserRole;
@@ -13,6 +11,7 @@ export interface User {
   mobile: string; // Also used as login ID (Admin uses 'admin' or mobile)
   password: string;
   signatureDataUrl?: string; // base64 PNG/JPG data URL
+  photoDataUrl?: string; // base64 PNG/JPG/WebP profile photo (<= 100 KB)
   isActive: boolean;
   createdAt: string;
 }

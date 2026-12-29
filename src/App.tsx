@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
-import { MedicineRequest, ToastMessage, UiLanguage, User } from './types';
+import { MedicineRequest, ToastMessage, User } from './types';
 import {
   DEFAULT_COMPANIES,
   STORAGE_KEYS,
@@ -9,14 +9,12 @@ import {
   isDefaultCompany,
   loadCompanies,
   loadDrafts,
-  loadLanguage,
   loadRequests,
   loadSessionUserId,
   loadUsers,
   resetAllSystemData,
   saveCompanies,
   saveDrafts,
-  saveLanguage,
   saveRequests,
   saveSessionUserId,
   saveUsers,
@@ -53,7 +51,6 @@ export default function App() {
   const [drafts, setDrafts] = useState<MedicineRequest[]>(() => loadDrafts());
   const [companies, setCompanies] = useState<string[]>(() => loadCompanies());
   const [sessionUserId, setSessionUserId] = useState<string | null>(() => loadSessionUserId());
-  const [language, setLanguage] = useState<UiLanguage>(() => loadLanguage());
 
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [printTarget, setPrintTarget] = useState<MedicineRequest | null>(null);
@@ -87,10 +84,6 @@ export default function App() {
   useEffect(() => {
     saveCompanies(companies);
   }, [companies]);
-
-  useEffect(() => {
-    saveLanguage(language);
-  }, [language]);
 
   useEffect(() => {
     const timers = rejectTimersRef.current;
@@ -147,7 +140,16 @@ export default function App() {
           }
           return;
         }
-        if (res.data.users.length > 0) setUsers(res.data.users);
+        if (res.data.users.length > 0) {
+          const { users: remoteUsers, hasPhotoColumn } = res.data;
+          setUsers((prev) =>
+            remoteUsers.map((ru) => {
+              if (hasPhotoColumn) return ru;
+              const localMatch = prev.find((lu) => lu.id === ru.id);
+              return localMatch?.photoDataUrl ? { ...ru, photoDataUrl: localMatch.photoDataUrl } : ru;
+            })
+          );
+        }
         if (res.data.companies.length > 0) setCompanies(res.data.companies);
         const pendingDeletes = rejectTimersRef.current;
         setRequests(res.data.requests.filter((r) => pendingDeletes[r.id] === undefined));
@@ -221,10 +223,6 @@ export default function App() {
     setPreview(null);
   }, []);
 
-  const handleToggleLanguage = useCallback(() => {
-    setLanguage((prev) => (prev === 'mixed' ? 'en' : 'mixed'));
-  }, []);
-
   // Admin user management
   const handleCreateUser = useCallback(
     (newUser: User) => {
@@ -252,6 +250,20 @@ export default function App() {
       }
     },
     [sessionUserId, notify]
+  );
+
+  const handleUpdateProfile = useCallback(
+    async (updated: User): Promise<{ ok: boolean; error?: string }> => {
+      if (isSupabaseConfigured) {
+        const res = await upsertUserInSupabase(updated);
+        if (!res.ok) {
+          return { ok: false, error: res.error || 'Failed to update settings in Supabase.' };
+        }
+      }
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      return { ok: true };
+    },
+    []
   );
 
   const handleDeleteUser = useCallback(
@@ -557,20 +569,13 @@ export default function App() {
       {/* Main Screen Application */}
       <div className="no-print">
         {!currentUser ? (
-          <LoginView
-            users={users}
-            language={language}
-            onToggleLanguage={handleToggleLanguage}
-            onLogin={handleLogin}
-          />
+          <LoginView users={users} onLogin={handleLogin} />
         ) : currentUser.role === 'admin' ? (
           <AdminPanel
             currentUser={currentUser}
             users={users}
             requests={requests}
             companies={companies}
-            language={language}
-            onToggleLanguage={handleToggleLanguage}
             onLogout={handleLogout}
             onCreateUser={handleCreateUser}
             onUpdateUser={handleUpdateUser}
@@ -587,12 +592,12 @@ export default function App() {
         ) : currentUser.role === 'employee' ? (
           <EmployeePanel
             currentUser={currentUser}
+            users={users}
             requests={requests}
             drafts={drafts}
             companies={companies}
-            language={language}
-            onToggleLanguage={handleToggleLanguage}
             onLogout={handleLogout}
+            onUpdateProfile={handleUpdateProfile}
             onSubmitRequest={handleSubmitRequest}
             onSaveDraft={handleSaveDraft}
             onDeleteDraft={handleDeleteDraft}
@@ -605,10 +610,11 @@ export default function App() {
         ) : (
           <ManagerPanel
             currentUser={currentUser}
+            users={users}
             requests={requests}
-            language={language}
-            onToggleLanguage={handleToggleLanguage}
             onLogout={handleLogout}
+            onUpdateProfile={handleUpdateProfile}
+            onNotify={notify}
             onPreviewRequest={(request, canReview) => setPreview({ request, canReview })}
             onPrintRequest={handlePrintRequest}
             onDownloadRequest={handleDownloadRequest}

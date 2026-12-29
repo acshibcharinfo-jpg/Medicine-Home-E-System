@@ -7,19 +7,22 @@ import {
   Printer,
   Download,
   Check,
+  Settings,
 } from 'lucide-react';
-import { MedicineRequest, UiLanguage, User } from '../types';
+import { MedicineRequest, User } from '../types';
 import { formatDisplayDate, formatTimestamp } from '../utils/storage';
 import { AppShell, NavItem } from './AppShell';
+import { AccountSettingsPanel } from './AccountSettingsPanel';
 
-type ManagerTab = 'inbox' | 'archive';
+type ManagerTab = 'inbox' | 'archive' | 'settings';
 
 interface ManagerPanelProps {
   currentUser: User;
+  users: User[];
   requests: MedicineRequest[];
-  language: UiLanguage;
-  onToggleLanguage: () => void;
   onLogout: () => void;
+  onUpdateProfile: (updated: User) => Promise<{ ok: boolean; error?: string }>;
+  onNotify: (kind: 'success' | 'error' | 'info', message: string) => void;
   onPreviewRequest: (req: MedicineRequest, canReview: boolean) => void;
   onPrintRequest: (req: MedicineRequest) => void;
   onDownloadRequest: (req: MedicineRequest) => void;
@@ -28,16 +31,16 @@ interface ManagerPanelProps {
 
 export function ManagerPanel({
   currentUser,
+  users,
   requests,
-  language,
-  onToggleLanguage,
   onLogout,
+  onUpdateProfile,
+  onNotify,
   onPreviewRequest,
   onPrintRequest,
   onDownloadRequest,
   onApproveRequest,
 }: ManagerPanelProps) {
-  const isMixed = language === 'mixed';
   const [activeTab, setActiveTab] = useState<ManagerTab>('inbox');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'requisition' | 'expired'>('all');
@@ -83,23 +86,26 @@ export function ManagerPanel({
   const navItems: NavItem[] = [
     {
       id: 'inbox',
-      label: isMixed ? 'Inbox (পেন্ডিং)' : 'Inbox',
+      label: 'Inbox',
       icon: <Inbox className="w-4 h-4" />,
       count: pendingRequests.length,
     },
     {
       id: 'archive',
-      label: isMixed ? 'Approved Archive (অ্যাপ্রুভড)' : 'Approved Archive',
+      label: 'Approved Archive',
       icon: <Archive className="w-4 h-4" />,
       count: approvedRequests.length,
+    },
+    {
+      id: 'settings',
+      label: 'Settings',
+      icon: <Settings className="w-4 h-4" />,
     },
   ];
 
   return (
     <AppShell
       currentUser={currentUser}
-      language={language}
-      onToggleLanguage={onToggleLanguage}
       onLogout={onLogout}
       navItems={navItems}
       activeTab={activeTab}
@@ -109,14 +115,20 @@ export function ManagerPanel({
       }}
       pageTitle={
         activeTab === 'inbox'
-          ? isMixed
-            ? 'Manager Inbox — Pending Requests (অপেক্ষমাণ আবেদন)'
-            : 'Manager Inbox — Pending Requests'
-          : isMixed
-            ? 'Approved Archive (অ্যাপ্রুভড আর্কাইভ)'
-            : 'Approved Archive'
+          ? 'Manager Inbox — Pending Requests'
+          : activeTab === 'archive'
+            ? 'Approved Archive'
+            : 'Account Settings'
       }
     >
+      {activeTab === 'settings' ? (
+        <AccountSettingsPanel
+          currentUser={currentUser}
+          users={users}
+          onUpdateProfile={onUpdateProfile}
+          onNotify={onNotify}
+        />
+      ) : (
       <div className="space-y-6">
         {/* Summary Row + Signature Stamp Preview */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -375,6 +387,7 @@ export function ManagerPanel({
           </div>
         )}
       </div>
+      )}
     </AppShell>
   );
 }

@@ -12,7 +12,6 @@ export const STORAGE_KEYS = {
   requests: 'mh_requests_v2',
   companies: 'mh_companies_v2',
   session: 'mh_session_user_id_v2',
-  language: 'mh_ui_language_v1',
   drafts: 'mh_drafts_v1',
 } as const;
 
@@ -439,23 +438,6 @@ export function saveSessionUserId(userId: string | null): void {
   }
 }
 
-export function loadLanguage(): 'mixed' | 'en' {
-  try {
-    const val = localStorage.getItem(STORAGE_KEYS.language);
-    return val === 'en' ? 'en' : 'mixed';
-  } catch {
-    return 'mixed';
-  }
-}
-
-export function saveLanguage(lang: 'mixed' | 'en'): void {
-  try {
-    localStorage.setItem(STORAGE_KEYS.language, lang);
-  } catch {
-    // ignore storage errors
-  }
-}
-
 export function generateId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -543,6 +525,33 @@ export function readImageAsDataUrl(file: File, maxBytes = 1024 * 1024): Promise<
     }
     if (file.size > maxBytes) {
       reject(new Error('Signature image must be smaller than 1 MB.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Could not read image file.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Failed to read the selected file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export const MAX_USER_PHOTO_BYTES = 100 * 1024; // 100 KB
+
+export function readProfilePhotoAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    if (!validTypes.includes(file.type)) {
+      reject(new Error('Please upload a PNG, JPG, or WebP image file.'));
+      return;
+    }
+    if (file.size > MAX_USER_PHOTO_BYTES) {
+      const kb = Math.ceil(file.size / 1024);
+      reject(new Error(`Profile photo must be 100 KB or smaller (selected: ${kb} KB).`));
       return;
     }
     const reader = new FileReader();

@@ -33,7 +33,7 @@ export function PrintableFormDocument({
       </div>
 
       {/* Meta Fields */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-6 text-sm">
+      <div className="flex flex-row items-start justify-between gap-3 sm:gap-4 mb-6 text-sm">
         <div className="flex-1 min-w-0">
           <div className="flex items-baseline gap-2 max-w-sm">
             <span className="text-[#556A62] shrink-0">
@@ -68,9 +68,9 @@ export function PrintableFormDocument({
             </span>
           </p>
         </div>
-        <div className="text-sm text-[#2C3E37] tabular-nums sm:text-right shrink-0">
+        <div className="text-sm text-[#2C3E37] tabular-nums text-right shrink-0 whitespace-nowrap">
           <span className="text-[#556A62]">Date: </span>
-          <span className="font-semibold text-[#0F1D18] border-b border-dotted border-[#788C84] pb-0.5 inline-block min-w-[100px] sm:text-center">
+          <span className="font-semibold text-[#0F1D18] border-b border-dotted border-[#788C84] pb-0.5 inline-block min-w-[90px] sm:min-w-[100px] text-center">
             {formatDisplayDate(request.date)}
           </span>
         </div>

@@ -25,6 +25,7 @@ interface DbUserRow {
   mobile: string;
   password: string;
   signature_data_url: string | null;
+  photo_data_url?: string | null;
   is_active: boolean;
   created_at: string;
 }
@@ -60,6 +61,7 @@ function sanitizeImageDataUrl(value: string | null | undefined): string | undefi
     trimmed.startsWith('data:image/png;base64,') ||
     trimmed.startsWith('data:image/jpeg;base64,') ||
     trimmed.startsWith('data:image/jpg;base64,') ||
+    trimmed.startsWith('data:image/webp;base64,') ||
     trimmed.startsWith('data:image/svg+xml;base64,')
   ) {
     return trimmed;
@@ -75,13 +77,14 @@ function mapDbUser(row: DbUserRow): User {
     mobile: row.mobile,
     password: row.password,
     signatureDataUrl: sanitizeImageDataUrl(row.signature_data_url),
+    photoDataUrl: sanitizeImageDataUrl(row.photo_data_url),
     isActive: row.is_active,
     createdAt: row.created_at,
   };
 }
 
-function mapUserToDb(user: User): DbUserRow {
-  return {
+function mapUserToDb(user: User, includePhoto = true): DbUserRow {
+  const row: DbUserRow = {
     id: user.id,
     role: user.role,
     full_name: user.fullName.trim(),
@@ -91,6 +94,20 @@ function mapUserToDb(user: User): DbUserRow {
     is_active: user.isActive,
     created_at: user.createdAt,
   };
+  if (includePhoto) {
+    row.photo_data_url = sanitizeImageDataUrl(user.photoDataUrl) || null;
+  }
+  return row;
+}
+
+function isMissingPhotoColumnError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const msg = (err.message || '').toLowerCase();
+  return (
+    err.code === '42703' ||
+    err.code === 'PGRST204' ||
+    msg.includes('photo_data_url')
+  );
 }
 
 function mapDbRequest(row: DbRequestRow): MedicineRequest {
@@ -151,7 +168,12 @@ function mapRequestToDb(req: MedicineRequest): DbRequestRow {
 }
 
 export async function fetchAllFromSupabase(): Promise<
-  ServiceResult<{ users: User[]; companies: string[]; requests: MedicineRequest[] }>
+  ServiceResult<{
+    users: User[];
+    hasPhotoColumn: boolean;
+    companies: string[];
+    requests: MedicineRequest[];
+  }>
 > {
   if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
   try {
@@ -165,10 +187,15 @@ export async function fetchAllFromSupabase(): Promise<
     if (companiesRes.error) return { ok: false, error: companiesRes.error.message };
     if (requestsRes.error) return { ok: false, error: requestsRes.error.message };
 
+    const rawUsers = (usersRes.data || []) as DbUserRow[];
+    const hasPhotoColumn =
+      rawUsers.length > 0 && Object.prototype.hasOwnProperty.call(rawUsers[0], 'photo_data_url');
+
     return {
       ok: true,
       data: {
-        users: ((usersRes.data || []) as DbUserRow[]).map(mapDbUser),
+        users: rawUsers.map(mapDbUser),
+        hasPhotoColumn,
         companies: ((companiesRes.data || []) as DbCompanyRow[]).map((c) => c.name),
         requests: ((requestsRes.data || []) as DbRequestRow[]).map(mapDbRequest),
       },
@@ -180,8 +207,21 @@ export async function fetchAllFromSupabase(): Promise<
 
 export async function upsertUserInSupabase(user: User): Promise<ServiceResult> {
   if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
-  const { error } = await supabase.from('mh_users').upsert(mapUserToDb(user), { onConflict: 'id' });
-  return error ? { ok: false, error: error.message } : { ok: true };
+  const { error } = await supabase
+    .from('mh_users')
+    .upsert(mapUserToDb(user, true), { onConflict: 'id' });
+  if (!error) return { ok: true };
+
+  if (isMissingPhotoColumnError(error)) {
+    const retry = await supabase
+      .from('mh_users')
+      .upsert(mapUserToDb(user, false), { onConflict: 'id' });
+    return retry.error
+      ? { ok: false, error: retry.error.message, code: retry.error.code }
+      : { ok: true };
+  }
+
+  return { ok: false, error: error.message, code: error.code };
 }
 
 export async function deleteUserInSupabase(userId: string): Promise<ServiceResult> {
@@ -334,7 +374,14 @@ export async function resetSystemInSupabase(
     const delUsers = await supabase.from('mh_users').delete().neq('id', '');
     if (delUsers.error) return { ok: false, error: delUsers.error.message };
 
-    const insUsers = await supabase.from('mh_users').insert(defaultUsers.map(mapUserToDb));
+    let insUsers = await supabase
+      .from('mh_users')
+      .insert(defaultUsers.map((u) => mapUserToDb(u, true)));
+    if (insUsers.error && isMissingPhotoColumnError(insUsers.error)) {
+      insUsers = await supabase
+        .from('mh_users')
+        .insert(defaultUsers.map((u) => mapUserToDb(u, false)));
+    }
     if (insUsers.error) return { ok: false, error: insUsers.error.message };
 
     return { ok: true };

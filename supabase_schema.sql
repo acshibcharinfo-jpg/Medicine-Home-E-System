@@ -12,9 +12,12 @@ CREATE TABLE IF NOT EXISTS public.mh_users (
   mobile TEXT NOT NULL UNIQUE,
   password TEXT NOT NULL,
   signature_data_url TEXT,
+  photo_data_url TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.mh_users ADD COLUMN IF NOT EXISTS photo_data_url TEXT;
 
 -- 2. Companies table (Default + Custom pharma companies)
 CREATE TABLE IF NOT EXISTS public.mh_companies (

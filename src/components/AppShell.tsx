@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
-import { LogOut, Menu, X } from 'lucide-react';
-import { UiLanguage, User } from '../types';
+import { LogOut, Menu, User as UserIcon, X } from 'lucide-react';
+import { User } from '../types';
 import { BRAND_INFO } from '../utils/storage';
 import { BrandEmblem } from './BrandEmblem';
 
@@ -13,8 +13,6 @@ export interface NavItem {
 
 interface AppShellProps {
   currentUser: User;
-  language: UiLanguage;
-  onToggleLanguage: () => void;
   onLogout: () => void;
   navItems: NavItem[];
   activeTab: string;
@@ -26,8 +24,6 @@ interface AppShellProps {
 
 export function AppShell({
   currentUser,
-  language,
-  onToggleLanguage,
   onLogout,
   navItems,
   activeTab,
@@ -48,6 +44,25 @@ export function AppShell({
   function handleNavClick(id: string) {
     onSelectTab(id);
     setMobileOpen(false);
+  }
+
+  function renderUserAvatar(sizeClass = 'w-9 h-9') {
+    return (
+      <div
+        className={`${sizeClass} rounded-full bg-[#F2F8F6] border border-[#DCE3E0] overflow-hidden flex items-center justify-center shrink-0`}
+      >
+        {currentUser.photoDataUrl ? (
+          <img
+            src={currentUser.photoDataUrl}
+            alt={currentUser.fullName}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <UserIcon className="w-4 h-4 text-[#556A62]" />
+        )}
+      </div>
+    );
   }
 
   return (
@@ -94,29 +109,23 @@ export function AppShell({
         </nav>
 
         <div className="p-4 border-t border-[#DCE3E0] space-y-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-[#0F1D18] truncate">{currentUser.fullName}</p>
-            <p className="text-xs text-[#556A62] tabular-nums truncate">
-              {roleLabel} · {currentUser.mobile}
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            {renderUserAvatar()}
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#0F1D18] truncate">{currentUser.fullName}</p>
+              <p className="text-xs text-[#556A62] tabular-nums truncate">
+                {roleLabel} · {currentUser.mobile}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onToggleLanguage}
-              className="flex-1 h-9 px-2.5 text-xs font-medium text-[#2C3E37] bg-[#F6F8F7] border border-[#DCE3E0] hover:border-[#0B6B53] rounded-md transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {language === 'mixed' ? 'বাংলা + EN' : 'English'}
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#DCE3E0] hover:border-[#B91C1C] hover:text-[#B91C1C] rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Logout
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#DCE3E0] hover:border-[#B91C1C] hover:text-[#B91C1C] rounded-md transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Logout
+          </button>
         </div>
       </aside>
 
@@ -170,29 +179,25 @@ export function AppShell({
               })}
             </nav>
             <div className="p-4 border-t border-[#DCE3E0] space-y-3">
-              <div>
-                <p className="text-sm font-semibold text-[#0F1D18]">{currentUser.fullName}</p>
-                <p className="text-xs text-[#556A62] tabular-nums">
-                  {roleLabel} · {currentUser.mobile}
-                </p>
+              <div className="flex items-center gap-2.5 min-w-0">
+                {renderUserAvatar()}
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#0F1D18] truncate">
+                    {currentUser.fullName}
+                  </p>
+                  <p className="text-xs text-[#556A62] tabular-nums truncate">
+                    {roleLabel} · {currentUser.mobile}
+                  </p>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onToggleLanguage}
-                  className="flex-1 h-10 text-xs font-medium text-[#2C3E37] bg-[#F6F8F7] border border-[#DCE3E0] rounded-md"
-                >
-                  {language === 'mixed' ? 'বাংলা + EN' : 'English'}
-                </button>
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="h-10 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#DCE3E0] rounded-md"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Logout
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full h-10 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#DCE3E0] rounded-md"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Logout
+              </button>
             </div>
           </aside>
         </div>
@@ -216,6 +221,14 @@ export function AppShell({
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {headerAction}
+            {currentUser.photoDataUrl && (
+              <img
+                src={currentUser.photoDataUrl}
+                alt={currentUser.fullName}
+                referrerPolicy="no-referrer"
+                className="lg:hidden w-8 h-8 rounded-full object-cover border border-[#DCE3E0] shrink-0"
+              />
+            )}
             <button
               type="button"
               onClick={onLogout}

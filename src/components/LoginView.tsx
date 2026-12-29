@@ -1,33 +1,26 @@
 import { FormEvent, useState } from 'react';
 import { Eye, EyeOff, ArrowRight } from 'lucide-react';
-import { UiLanguage, User } from '../types';
+import { User } from '../types';
 import { BRAND_INFO } from '../utils/storage';
 import { BrandEmblem } from './BrandEmblem';
 
 interface LoginViewProps {
   users: User[];
-  language: UiLanguage;
-  onToggleLanguage: () => void;
   onLogin: (user: User) => void;
 }
 
-export function LoginView({ users, language, onToggleLanguage, onLogin }: LoginViewProps) {
+export function LoginView({ users, onLogin }: LoginViewProps) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const isMixed = language === 'mixed';
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
     const normalizedId = identifier.trim().toLowerCase();
     if (!normalizedId || !password) {
-      setError(
-        isMixed
-          ? 'Please enter your Mobile Number / Admin ID and Password.'
-          : 'Please enter your Mobile Number / Admin ID and Password.'
-      );
+      setError('Please enter your Mobile Number / Admin ID and Password.');
       return;
     }
 
@@ -50,16 +43,6 @@ export function LoginView({ users, language, onToggleLanguage, onLogin }: LoginV
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F8F7]">
-      <div className="flex items-center justify-end px-6 pt-5">
-        <button
-          type="button"
-          onClick={onToggleLanguage}
-          className="text-xs font-medium px-3 py-1.5 rounded-md border border-[#DCE3E0] bg-white text-[#2C3E37] hover:border-[#0B6B53] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          {isMixed ? 'বাংলা + EN' : 'English Only'}
-        </button>
-      </div>
-
       {/* Centered Login Column */}
       <main className="flex-1 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md">
@@ -72,7 +55,7 @@ export function LoginView({ users, language, onToggleLanguage, onLogin }: LoginV
 
           <div className="mb-6 text-center">
             <h2 className="text-2xl font-bold tracking-tight text-[#0F1D18]">
-              {isMixed ? 'Sign in (লগইন করুন)' : 'Sign in to your account'}
+              Sign in to your account
             </h2>
             <p className="text-sm text-[#556A62] mt-1.5">
               Use your registered Mobile Number or Admin ID with your password.
@@ -88,7 +71,7 @@ export function LoginView({ users, language, onToggleLanguage, onLogin }: LoginV
                 htmlFor="login-id"
                 className="block text-sm font-medium text-[#2C3E37] mb-1.5"
               >
-                {isMixed ? 'Mobile Number / Admin ID (মোবাইল নম্বর)' : 'Mobile Number / Admin ID'}
+                Mobile Number / Admin ID
               </label>
               <input
                 id="login-id"
@@ -106,7 +89,7 @@ export function LoginView({ users, language, onToggleLanguage, onLogin }: LoginV
                 htmlFor="login-password"
                 className="block text-sm font-medium text-[#2C3E37] mb-1.5"
               >
-                {isMixed ? 'Password (পাসওয়ার্ড)' : 'Password'}
+                Password
               </label>
               <div className="relative">
                 <input
@@ -142,7 +125,7 @@ export function LoginView({ users, language, onToggleLanguage, onLogin }: LoginV
               type="submit"
               className="w-full h-11 flex items-center justify-center gap-2 bg-[#0B6B53] hover:bg-[#085441] text-white text-sm font-semibold rounded-md transition-colors cursor-pointer"
             >
-              <span>{isMixed ? 'Sign In (প্রবেশ করুন)' : 'Sign In'}</span>
+              <span>Sign In</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>

@@ -15,6 +15,7 @@ import {
   FileEdit,
   Save,
   Trash2,
+  Settings,
 } from 'lucide-react';
 import {
   ExpiredCommentType,
@@ -24,7 +25,6 @@ import {
   QuantityUnit,
   RequisitionRequest,
   RequisitionRow,
-  UiLanguage,
   User,
 } from '../types';
 import {
@@ -37,17 +37,18 @@ import {
 } from '../utils/storage';
 import { AppShell, NavItem } from './AppShell';
 import { FormHeader } from './FormHeader';
+import { AccountSettingsPanel } from './AccountSettingsPanel';
 
-type EmployeeTab = 'dashboard' | 'requisition' | 'expired' | 'drafts' | 'approved';
+type EmployeeTab = 'dashboard' | 'requisition' | 'expired' | 'drafts' | 'approved' | 'settings';
 
 interface EmployeePanelProps {
   currentUser: User;
+  users: User[];
   requests: MedicineRequest[];
   drafts: MedicineRequest[];
   companies: string[];
-  language: UiLanguage;
-  onToggleLanguage: () => void;
   onLogout: () => void;
+  onUpdateProfile: (updated: User) => Promise<{ ok: boolean; error?: string }>;
   onSubmitRequest: (
     req: MedicineRequest
   ) => Promise<{ ok: boolean; request?: MedicineRequest; error?: string }>;
@@ -91,12 +92,12 @@ function createEmptyExpRow(sl: number): ExpiredRow {
 
 export function EmployeePanel({
   currentUser,
+  users,
   requests,
   drafts,
   companies,
-  language,
-  onToggleLanguage,
   onLogout,
+  onUpdateProfile,
   onSubmitRequest,
   onSaveDraft,
   onDeleteDraft,
@@ -106,7 +107,6 @@ export function EmployeePanel({
   onDownloadRequest,
   onNotify,
 }: EmployeePanelProps) {
-  const isMixed = language === 'mixed';
   const [activeTab, setActiveTab] = useState<EmployeeTab>('dashboard');
 
   // Requisition form state
@@ -177,30 +177,35 @@ export function EmployeePanel({
   const navItems: NavItem[] = [
     {
       id: 'dashboard',
-      label: isMixed ? 'Dashboard (ড্যাশবোর্ড)' : 'Dashboard',
+      label: 'Dashboard',
       icon: <LayoutDashboard className="w-4 h-4" />,
     },
     {
       id: 'requisition',
-      label: isMixed ? 'রিকুজিশন তৈরি' : 'Create Requisition',
+      label: 'Create Requisition',
       icon: <ClipboardPlus className="w-4 h-4" />,
     },
     {
       id: 'expired',
-      label: isMixed ? 'স্টক আউট রিকুয়েস্ট' : 'Stock Out / Expired',
+      label: 'Stock Out / Expired',
       icon: <PackageMinus className="w-4 h-4" />,
     },
     {
       id: 'drafts',
-      label: isMixed ? 'ড্রাফট' : 'Drafts',
+      label: 'Drafts',
       icon: <FileEdit className="w-4 h-4" />,
       count: myDrafts.length,
     },
     {
       id: 'approved',
-      label: isMixed ? 'অ্যাপ্রুভড' : 'Approved',
+      label: 'Approved',
       icon: <CheckCircle2 className="w-4 h-4" />,
       count: myApprovedCount,
+    },
+    {
+      id: 'settings',
+      label: 'Settings',
+      icon: <Settings className="w-4 h-4" />,
     },
   ];
 
@@ -256,11 +261,7 @@ export function EmployeePanel({
         r.companyName.trim()
     );
     if (nonEmpty.length === 0) {
-      showReqError(
-        isMixed
-          ? 'ড্রাফট সেভ করার আগে অন্তত একটি ওষুধের তথ্য দিন।'
-          : 'Please enter at least one item before saving a draft.'
-      );
+      showReqError('Please enter at least one item before saving a draft.');
       return;
     }
 
@@ -299,11 +300,7 @@ export function EmployeePanel({
 
     const ok = onSaveDraft(draft);
     if (!ok) {
-      showReqError(
-        isMixed
-          ? 'ড্রাফট সেভ করা যায়নি। ব্রাউজার স্টোরেজ চেক করে আবার চেষ্টা করুন।'
-          : 'Could not save draft in browser storage. Please try again.'
-      );
+      showReqError('Could not save draft in browser storage. Please try again.');
       return;
     }
     onNotify('success', `Saved draft ${draft.refNo}.`);
@@ -318,11 +315,7 @@ export function EmployeePanel({
 
     const filled = reqRows.filter((r) => r.productName.trim().length > 0);
     if (filled.length === 0) {
-      showReqError(
-        isMixed
-          ? 'সাবমিট করার আগে অন্তত একটি ওষুধের নাম লিখুন।'
-          : 'Please enter at least one product name before submitting.'
-      );
+      showReqError('Please enter at least one product name before submitting.');
       return;
     }
     const missingOrder = filled.find((r) => !r.orderQty.trim() || Number(r.orderQty) <= 0);
@@ -367,12 +360,7 @@ export function EmployeePanel({
     try {
       const result = await onSubmitRequest(newReq);
       if (!result.ok) {
-        showReqError(
-          result.error ||
-            (isMixed
-              ? 'সাবমিট করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
-              : 'Failed to submit requisition. Please try again.')
-        );
+        showReqError(result.error || 'Failed to submit requisition. Please try again.');
         return;
       }
       const savedRefNo = result.request?.refNo || newReq.refNo;
@@ -480,11 +468,7 @@ export function EmployeePanel({
         r.companyName?.trim()
     );
     if (nonEmpty.length === 0) {
-      showExpError(
-        isMixed
-          ? 'ড্রাফট সেভ করার আগে অন্তত একটি ওষুধের তথ্য দিন।'
-          : 'Please enter at least one item before saving a draft.'
-      );
+      showExpError('Please enter at least one item before saving a draft.');
       return;
     }
 
@@ -539,11 +523,7 @@ export function EmployeePanel({
 
     const ok = onSaveDraft(draft);
     if (!ok) {
-      showExpError(
-        isMixed
-          ? 'ড্রাফট সেভ করা যায়নি। ব্রাউজার স্টোরেজ চেক করে আবার চেষ্টা করুন।'
-          : 'Could not save draft in browser storage. Please try again.'
-      );
+      showExpError('Could not save draft in browser storage. Please try again.');
       return;
     }
     onNotify('success', `Saved draft ${draft.refNo}.`);
@@ -604,11 +584,7 @@ export function EmployeePanel({
 
     const filled = expRows.filter((r) => r.productName.trim().length > 0);
     if (filled.length === 0) {
-      showExpError(
-        isMixed
-          ? 'সাবমিট করার আগে অন্তত একটি ওষুধের নাম লিখুন।'
-          : 'Please enter at least one expired or stock-out medicine.'
-      );
+      showExpError('Please enter at least one expired or stock-out medicine.');
       return;
     }
 
@@ -692,12 +668,7 @@ export function EmployeePanel({
     try {
       const result = await onSubmitRequest(newExp);
       if (!result.ok) {
-        showExpError(
-          result.error ||
-            (isMixed
-              ? 'সাবমিট করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
-              : 'Failed to submit expired medicine list. Please try again.')
-        );
+        showExpError(result.error || 'Failed to submit expired medicine list. Please try again.');
         return;
       }
       const savedRefNo = result.request?.refNo || newExp.refNo;
@@ -714,18 +685,17 @@ export function EmployeePanel({
   }
 
   const pageTitles: Record<EmployeeTab, string> = {
-    dashboard: isMixed ? 'Staff Dashboard (ড্যাশবোর্ড)' : 'Staff Dashboard',
-    requisition: isMixed ? 'রিকুজিশন তৈরি — Requisition From' : 'Create Requisition',
-    expired: isMixed ? 'স্টক আউট রিকুয়েস্ট — Expired Medicine List' : 'Stock Out / Expired Request',
-    drafts: isMixed ? 'ড্রাফট তালিকা — Drafts' : 'Saved Drafts',
-    approved: isMixed ? 'অ্যাপ্রুভড ও সাবমিশন তালিকা' : 'Approved & Submitted Forms',
+    dashboard: 'Staff Dashboard',
+    requisition: 'Create Requisition',
+    expired: 'Stock Out / Expired Request',
+    drafts: 'Saved Drafts',
+    approved: 'Approved & Submitted Forms',
+    settings: 'Account Settings',
   };
 
   return (
     <AppShell
       currentUser={currentUser}
-      language={language}
-      onToggleLanguage={onToggleLanguage}
       onLogout={onLogout}
       navItems={navItems}
       activeTab={activeTab}
@@ -738,9 +708,7 @@ export function EmployeePanel({
           {/* Recent Submissions */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold text-[#0F1D18]">
-                {isMixed ? 'Recent Submissions (সাম্প্রতিক আবেদন)' : 'Recent Submissions'}
-              </h3>
+              <h3 className="text-sm font-semibold text-[#0F1D18]">Recent Submissions</h3>
               <button
                 type="button"
                 onClick={() => {
@@ -865,7 +833,7 @@ export function EmployeePanel({
           {editingReqDraftId && (
             <div className="mb-4 px-3.5 py-2.5 bg-[#F2F8F6] border border-[#CBE0D8] rounded-md flex flex-wrap items-center justify-between gap-2 text-xs text-[#0B3B2E]">
               <span>
-                {isMixed ? 'ড্রাফট এডিট করছেন:' : 'Editing Draft:'}{' '}
+                Editing Draft:{' '}
                 <strong className="font-mono">
                   {myDrafts.find((d) => d.id === editingReqDraftId)?.refNo || 'Draft'}
                 </strong>
@@ -875,7 +843,7 @@ export function EmployeePanel({
                 onClick={resetReqForm}
                 className="font-semibold underline hover:text-[#085441] cursor-pointer"
               >
-                {isMixed ? 'বাতিল করুন' : 'Cancel Edit'}
+                Cancel Edit
               </button>
             </div>
           )}
@@ -885,9 +853,7 @@ export function EmployeePanel({
               Requisition From
             </h2>
             <p className="text-xs text-[#556A62] mt-1">
-              {isMixed
-                ? 'ওষুধের নাম, স্টক ও অর্ডার পরিমাণ পূরণ করে অনুমোদনের জন্য পাঠান।'
-                : 'Enter medicine items with stock and order quantities, then submit for manager approval.'}
+              Enter medicine items with stock and order quantities, then submit for manager approval.
             </p>
           </div>
 
@@ -935,10 +901,10 @@ export function EmployeePanel({
                     Barcode
                   </th>
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-40">
-                    {isMixed ? 'Stock Qty (পিস/বক্স)' : 'Stock Quantity'}
+                    Stock Quantity
                   </th>
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-44">
-                    {isMixed ? 'Order Qty (পিস/বক্স)' : 'Order Quantity'}
+                    Order Quantity
                   </th>
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-44">
                     Company Name
@@ -990,8 +956,8 @@ export function EmployeePanel({
                           }
                           className="h-9 px-1.5 text-xs font-medium bg-[#F6F8F7] border border-[#DCE3E0] rounded text-[#2C3E37] focus:border-[#0B6B53] outline-none shrink-0 cursor-pointer"
                         >
-                          <option value="Pcs">{isMixed ? 'পিস' : 'Pcs'}</option>
-                          <option value="Box">{isMixed ? 'বক্স' : 'Box'}</option>
+                          <option value="Pcs">Pcs</option>
+                          <option value="Box">Box</option>
                         </select>
                       </div>
                     </td>
@@ -1013,14 +979,14 @@ export function EmployeePanel({
                           }
                           className="h-9 px-1.5 text-xs font-medium bg-[#F6F8F7] border border-[#DCE3E0] rounded text-[#2C3E37] focus:border-[#0B6B53] outline-none shrink-0 cursor-pointer"
                         >
-                          <option value="Pcs">{isMixed ? 'পিস' : 'Pcs'}</option>
-                          <option value="Box">{isMixed ? 'বক্স' : 'Box'}</option>
+                          <option value="Pcs">Pcs</option>
+                          <option value="Box">Box</option>
                         </select>
                       </div>
                       {row.orderUnit === 'Box' && (
                         <div className="flex items-center gap-1 mt-1 px-0.5">
                           <span className="text-[11px] text-[#556A62] whitespace-nowrap shrink-0">
-                            {isMixed ? 'মোট পিস:' : 'Total pcs:'}
+                            Total pcs:
                           </span>
                           <input
                             type="number"
@@ -1102,7 +1068,7 @@ export function EmployeePanel({
               className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
-              {isMixed ? 'ড্রাফট সেভ করুন' : 'Save Draft'}
+              Save Draft
             </button>
             <button
               type="submit"
@@ -1110,13 +1076,7 @@ export function EmployeePanel({
               className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              {isSubmittingReq
-                ? isMixed
-                  ? 'পাঠানো হচ্ছে...'
-                  : 'Submitting...'
-                : isMixed
-                  ? 'Submit for Approval (পাঠান)'
-                  : 'Submit for Approval'}
+              {isSubmittingReq ? 'Submitting...' : 'Submit for Approval'}
             </button>
           </div>
         </form>
@@ -1133,7 +1093,7 @@ export function EmployeePanel({
           {editingExpDraftId && (
             <div className="mb-4 px-3.5 py-2.5 bg-[#F2F8F6] border border-[#CBE0D8] rounded-md flex flex-wrap items-center justify-between gap-2 text-xs text-[#0B3B2E]">
               <span>
-                {isMixed ? 'ড্রাফট এডিট করছেন:' : 'Editing Draft:'}{' '}
+                Editing Draft:{' '}
                 <strong className="font-mono">
                   {myDrafts.find((d) => d.id === editingExpDraftId)?.refNo || 'Draft'}
                 </strong>
@@ -1143,7 +1103,7 @@ export function EmployeePanel({
                 onClick={resetExpForm}
                 className="font-semibold underline hover:text-[#085441] cursor-pointer"
               >
-                {isMixed ? 'বাতিল করুন' : 'Cancel Edit'}
+                Cancel Edit
               </button>
             </div>
           )}
@@ -1153,9 +1113,7 @@ export function EmployeePanel({
               Expired Medicine List
             </h2>
             <p className="text-xs text-[#556A62] mt-1">
-              {isMixed
-                ? 'কোম্পানি নির্বাচন করে মেয়াদোত্তীর্ণ বা স্টক আউট ওষুধের তালিকা অনুমোদনের জন্য পাঠান।'
-                : 'Select the pharmaceutical company and list stock-out or expired medicines.'}
+              Select the pharmaceutical company and list stock-out or expired medicines.
             </p>
           </div>
 
@@ -1201,10 +1159,10 @@ export function EmployeePanel({
                     Qty
                   </th>
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-72">
-                    {isMixed ? 'Comment (Expired / Damage)' : 'Comment'}
+                    Comment
                   </th>
                   <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-52">
-                    {isMixed ? 'Select Company Name' : 'Company Name'}
+                    Company Name
                   </th>
                   <th className="border-b border-[#C5D1CC] px-2 py-2.5 text-center w-12">
                     Row
@@ -1255,7 +1213,7 @@ export function EmployeePanel({
                           }
                           className="h-9 px-2 text-xs font-medium bg-white border border-[#DCE3E0] rounded text-[#0F1D18] focus:border-[#0B6B53] outline-none cursor-pointer sm:w-28 shrink-0"
                         >
-                          <option value="">{isMixed ? 'নির্বাচন করুন...' : 'Select...'}</option>
+                          <option value="">Select...</option>
                           <option value="expired">Expired</option>
                           <option value="damage">Damage</option>
                         </select>
@@ -1277,9 +1235,7 @@ export function EmployeePanel({
                         onChange={(e) => updateExpRow(row.id, 'companyName', e.target.value)}
                         className="w-full h-9 px-2 text-xs font-medium bg-white border border-[#DCE3E0] rounded text-[#0F1D18] focus:border-[#0B6B53] outline-none cursor-pointer"
                       >
-                        <option value="">
-                          {isMixed ? 'কোম্পানি নির্বাচন...' : '-- Select Company --'}
-                        </option>
+                        <option value="">-- Select Company --</option>
                         {row.companyName &&
                           !companies.some(
                             (c) => c.toLowerCase() === (row.companyName || '').toLowerCase()
@@ -1393,7 +1349,7 @@ export function EmployeePanel({
               className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
-              {isMixed ? 'ড্রাফট সেভ করুন' : 'Save Draft'}
+              Save Draft
             </button>
             <button
               type="submit"
@@ -1401,13 +1357,7 @@ export function EmployeePanel({
               className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              {isSubmittingExp
-                ? isMixed
-                  ? 'পাঠানো হচ্ছে...'
-                  : 'Submitting...'
-                : isMixed
-                  ? 'Submit for Approval (পাঠান)'
-                  : 'Submit for Approval'}
+              {isSubmittingExp ? 'Submitting...' : 'Submit for Approval'}
             </button>
           </div>
         </form>
@@ -1433,9 +1383,7 @@ export function EmployeePanel({
                   {myDrafts.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-14 text-center text-sm text-[#556A62]">
-                        {isMixed
-                          ? 'কোনো ড্রাফট সেভ করা নেই। ফর্ম তৈরি করার সময় "ড্রাফট সেভ করুন" বাটনে ক্লিক করে রাখুন।'
-                          : 'No saved drafts yet. Click "Save Draft" inside Requisition From or Expired Medicine List.'}
+                        No saved drafts yet. Click "Save Draft" inside Requisition From or Expired Medicine List.
                       </td>
                     </tr>
                   ) : (
@@ -1477,7 +1425,7 @@ export function EmployeePanel({
                                 }}
                                 className="h-8 px-2.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded cursor-pointer"
                               >
-                                {isMixed ? 'ডিলেট করুন' : 'Delete'}
+                                Delete
                               </button>
                               <button
                                 type="button"
@@ -1495,7 +1443,7 @@ export function EmployeePanel({
                                 className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded cursor-pointer whitespace-nowrap"
                               >
                                 <FileEdit className="w-3.5 h-3.5" />
-                                {isMixed ? 'ওপেন করুন' : 'Open'}
+                                Open
                               </button>
                               <button
                                 type="button"
@@ -1545,7 +1493,7 @@ export function EmployeePanel({
                         : 'text-[#556A62] hover:text-[#0F1D18]'
                     }`}
                   >
-                    {status === 'approved' && isMixed ? 'Approved (অ্যাপ্রুভড)' : status}
+                    {status}
                   </button>
                 ))}
               </div>
@@ -1677,6 +1625,16 @@ export function EmployeePanel({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ACCOUNT SETTINGS */}
+      {activeTab === 'settings' && (
+        <AccountSettingsPanel
+          currentUser={currentUser}
+          users={users}
+          onUpdateProfile={onUpdateProfile}
+          onNotify={onNotify}
+        />
       )}
     </AppShell>
   );
