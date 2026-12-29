@@ -18,40 +18,29 @@ export function PrintableFormDocument({
       ? request.items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0)
       : 0;
 
-  const orderTotalsSummary = (() => {
-    if (request.type !== 'requisition') return '';
-    let pcs = 0;
-    let box = 0;
-    let boxTotalPcs = 0;
-    request.items.forEach((item) => {
-      const qty = Number(item.orderQty) || 0;
-      const unit = item.orderUnit || 'Pcs';
-      if (unit === 'Box') {
-        box += qty;
-        boxTotalPcs += Number(item.orderBoxTotal) || 0;
-      } else {
-        pcs += qty;
-      }
-    });
-    const parts: string[] = [];
-    if (pcs > 0) parts.push(`${pcs} Pcs`);
-    if (box > 0) {
-      parts.push(boxTotalPcs > 0 ? `${box} Box (Total: ${boxTotalPcs} Pcs)` : `${box} Box`);
-    }
-    return parts.length > 0 ? parts.join(', ') : '0 Pcs';
-  })();
-
   return (
-    <article className="print-sheet bg-white text-[#0F1D18] w-full max-w-[820px] mx-auto p-6 sm:p-10 border border-[#DCE3E0] rounded-lg">
+    <article className="print-sheet font-['Times_New_Roman',Times,serif] bg-white text-[#0F1D18] w-full max-w-[820px] mx-auto p-6 sm:p-10 border border-[#DCE3E0] rounded-lg">
       <FormHeader />
 
       {/* Form Title Row */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
-        <div>
-          <h2 className="text-xl font-bold text-[#0F1D18] tracking-tight underline underline-offset-4 decoration-[#0B6B53]/50">
-            {isRequisition ? 'Requisition From' : 'Expired Medicine List'}
-          </h2>
-          <p className="text-xs text-[#556A62] mt-1.5 font-mono tabular-nums">
+      <div className="text-center mb-5">
+        <h2 className="text-xl font-bold text-[#0F1D18] tracking-tight underline underline-offset-4 decoration-[#0B6B53]/50">
+          {isRequisition ? 'Requisition From' : 'Expired Medicine List'}
+        </h2>
+      </div>
+
+      {/* Meta Fields */}
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-6 text-sm">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-baseline gap-2 max-w-sm">
+            <span className="text-[#556A62] shrink-0">
+              {isRequisition ? 'Staff Name:' : 'Submitted By:'}
+            </span>
+            <span className="font-semibold text-[#0F1D18] border-b border-dotted border-[#788C84] flex-1 pb-0.5">
+              {request.staffName}
+            </span>
+          </div>
+          <p className="text-xs text-[#556A62] mt-1.5 tabular-nums">
             Ref: {request.refNo}
             <span className="mx-2 text-[#9AAEA6]">·</span>
             Status:{' '}
@@ -72,7 +61,7 @@ export function PrintableFormDocument({
             </span>
           </p>
         </div>
-        <div className="text-sm text-[#2C3E37] tabular-nums sm:text-right">
+        <div className="text-sm text-[#2C3E37] tabular-nums sm:text-right shrink-0">
           <span className="text-[#556A62]">Date: </span>
           <span className="font-semibold text-[#0F1D18] border-b border-dotted border-[#788C84] pb-0.5 inline-block min-w-[100px] sm:text-center">
             {formatDisplayDate(request.date)}
@@ -80,132 +69,99 @@ export function PrintableFormDocument({
         </div>
       </div>
 
-      {/* Meta Fields */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6 text-sm">
-        <div className="flex items-baseline gap-2">
-          <span className="text-[#556A62] shrink-0">
-            {isRequisition ? 'Staff Name:' : 'Submitted By:'}
-          </span>
-          <span className="font-semibold text-[#0F1D18] border-b border-dotted border-[#788C84] flex-1 pb-0.5">
-            {request.staffName}
-          </span>
-        </div>
-        {!isRequisition ? (
-          <div className="flex items-baseline gap-2">
-            <span className="text-[#556A62] shrink-0">Company Name:</span>
-            <span className="font-semibold text-[#0F1D18] border-b border-dotted border-[#788C84] flex-1 pb-0.5">
-              {request.companyName}
-            </span>
-          </div>
-        ) : (
-          <div className="flex items-baseline gap-2">
-            <span className="text-[#556A62] shrink-0">Total Items:</span>
-            <span className="font-semibold text-[#0F1D18] border-b border-dotted border-[#788C84] flex-1 pb-0.5 tabular-nums">
-              {request.items.length} ({orderTotalsSummary})
-            </span>
-          </div>
-        )}
-      </div>
-
       {/* Data Table */}
       <div className="overflow-x-auto">
         {request.type === 'requisition' ? (
           <table className="w-full border-collapse text-xs sm:text-sm">
-            <thead>
+            <thead className="font-['Times_New_Roman',Times,serif]">
               <tr className="bg-[#F2F8F6] text-[#0B3B2E]">
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-center font-semibold w-12">
+                <th className="border border-[#9AAEA6] px-2 py-2 text-center font-semibold w-10 whitespace-nowrap">
                   S.L
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold">
+                <th className="border border-[#9AAEA6] px-3 py-2 text-left font-semibold min-w-[210px] whitespace-nowrap">
                   Product Name
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold w-32">
+                <th className="border border-[#9AAEA6] px-2 py-2 text-left font-semibold w-20 whitespace-nowrap">
                   Barcode
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-right font-semibold w-28">
+                <th className="border border-[#9AAEA6] px-2 py-2 text-center font-semibold w-20">
                   Stock Quantity
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-right font-semibold w-28">
+                <th className="border border-[#9AAEA6] px-1.5 py-2 text-center font-semibold w-24">
                   Order Quantity
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold">
+                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold min-w-[130px] whitespace-nowrap">
                   Company Name
                 </th>
               </tr>
             </thead>
-            <tbody>
-              {request.items.map((row) => (
-                <tr key={row.id}>
-                  <td className="border border-[#C5D1CC] px-2.5 py-2 text-center tabular-nums text-[#2C3E37]">
-                    {row.sl}
-                  </td>
-                  <td className="border border-[#C5D1CC] px-2.5 py-2 font-medium text-[#0F1D18]">
-                    {row.productName}
-                  </td>
-                  <td className="border border-[#C5D1CC] px-2.5 py-2 font-mono text-xs tabular-nums text-[#2C3E37]">
-                    {row.barcode || '—'}
-                  </td>
-                  <td className="border border-[#C5D1CC] px-2.5 py-2 text-right tabular-nums text-[#2C3E37] whitespace-nowrap">
-                    {row.stockQty || '0'} {row.stockUnit || 'Pcs'}
-                  </td>
-                  <td className="border border-[#C5D1CC] px-2.5 py-2 text-right font-semibold tabular-nums text-[#0F1D18] whitespace-nowrap">
-                    <div>
-                      {row.orderQty} {row.orderUnit || 'Pcs'}
-                    </div>
-                    {row.orderUnit === 'Box' &&
-                      row.orderBoxTotal &&
-                      Number(row.orderBoxTotal) > 0 && (
-                        <div className="text-[11px] font-normal text-[#556A62]">
+            <tbody className="font-['Times_New_Roman',Times,serif] text-[13px] text-black">
+              {request.items.map((row) => {
+                const hasBoxTotal =
+                  row.orderUnit === 'Box' &&
+                  Boolean(row.orderBoxTotal) &&
+                  Number(row.orderBoxTotal) > 0;
+                return (
+                  <tr key={row.id}>
+                    <td className="border border-[#C5D1CC] px-2 py-1.5 text-center tabular-nums align-middle">
+                      {row.sl}
+                    </td>
+                    <td className="border border-[#C5D1CC] px-3 py-1.5 font-medium align-middle whitespace-nowrap">
+                      {row.productName}
+                    </td>
+                    <td className="border border-[#C5D1CC] px-2 py-1.5 tabular-nums align-middle whitespace-nowrap">
+                      {row.barcode || '—'}
+                    </td>
+                    <td className="border border-[#C5D1CC] px-2 py-1.5 text-center tabular-nums whitespace-nowrap align-middle">
+                      {row.stockQty || '0'} {row.stockUnit || 'Pcs'}
+                    </td>
+                    {hasBoxTotal ? (
+                      <td className="border border-[#C5D1CC] p-0 text-center tabular-nums align-middle w-24">
+                        <div className="px-1.5 py-1 font-semibold border-b border-[#C5D1CC] whitespace-nowrap">
+                          {row.orderQty} {row.orderUnit}
+                        </div>
+                        <div className="px-1.5 py-1 font-normal whitespace-nowrap">
                           (Total: {row.orderBoxTotal} Pcs)
                         </div>
-                      )}
-                  </td>
-                  <td className="border border-[#C5D1CC] px-2.5 py-2 text-[#2C3E37]">
-                    {row.companyName || '—'}
-                  </td>
-                </tr>
-              ))}
-              <tr className="bg-[#F9FBFA]">
-                <td
-                  colSpan={4}
-                  className="border border-[#C5D1CC] px-2.5 py-2 text-right font-semibold text-[#2C3E37]"
-                >
-                  Total Order Quantity
-                </td>
-                <td className="border border-[#C5D1CC] px-2.5 py-2 text-right font-bold tabular-nums text-[#0F1D18] whitespace-nowrap">
-                  {orderTotalsSummary}
-                </td>
-                <td className="border border-[#C5D1CC] px-2.5 py-2 text-xs text-[#556A62]">
-                  {request.items.length} line item(s)
-                </td>
-              </tr>
+                      </td>
+                    ) : (
+                      <td className="border border-[#C5D1CC] px-1.5 py-1.5 text-center font-semibold tabular-nums whitespace-nowrap align-middle w-24">
+                        {row.orderQty} {row.orderUnit || 'Pcs'}
+                      </td>
+                    )}
+                    <td className="border border-[#C5D1CC] px-2.5 py-1.5 align-middle">
+                      {row.companyName || '—'}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         ) : (
           <table className="w-full border-collapse text-xs sm:text-sm">
-            <thead>
+            <thead className="font-['Times_New_Roman',Times,serif]">
               <tr className="bg-[#F2F8F6] text-[#0B3B2E]">
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-center font-semibold w-12">
-                  SL
+                <th className="border border-[#9AAEA6] px-2 py-2 text-center font-semibold w-10 whitespace-nowrap">
+                  S.L
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold">
+                <th className="border border-[#9AAEA6] px-3 py-2 text-left font-semibold min-w-[210px] whitespace-nowrap">
                   Product Name
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold w-36">
+                <th className="border border-[#9AAEA6] px-2 py-2 text-left font-semibold w-20 whitespace-nowrap">
                   Barcode
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-right font-semibold w-20">
+                <th className="border border-[#9AAEA6] px-2 py-2 text-center font-semibold w-16 whitespace-nowrap">
                   Qty
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold">
+                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold whitespace-nowrap">
                   Comment
                 </th>
-                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold">
+                <th className="border border-[#9AAEA6] px-2.5 py-2 text-left font-semibold min-w-[130px] whitespace-nowrap">
                   Company Name
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="font-['Times_New_Roman',Times,serif] text-[13px] text-black">
               {request.items.map((row) => {
                 const formattedComment =
                   row.commentType === 'expired'
@@ -217,22 +173,22 @@ export function PrintableFormDocument({
                       : row.comment || '—';
                 return (
                   <tr key={row.id}>
-                    <td className="border border-[#C5D1CC] px-2.5 py-2 text-center tabular-nums text-[#2C3E37]">
+                    <td className="border border-[#C5D1CC] px-2 py-1.5 text-center tabular-nums align-middle">
                       {row.sl}
                     </td>
-                    <td className="border border-[#C5D1CC] px-2.5 py-2 font-medium text-[#0F1D18]">
+                    <td className="border border-[#C5D1CC] px-3 py-1.5 font-medium align-middle whitespace-nowrap">
                       {row.productName}
                     </td>
-                    <td className="border border-[#C5D1CC] px-2.5 py-2 font-mono text-xs tabular-nums text-[#2C3E37]">
+                    <td className="border border-[#C5D1CC] px-2 py-1.5 tabular-nums align-middle whitespace-nowrap">
                       {row.barcode || '—'}
                     </td>
-                    <td className="border border-[#C5D1CC] px-2.5 py-2 text-right font-semibold tabular-nums text-[#0F1D18]">
+                    <td className="border border-[#C5D1CC] px-2 py-1.5 text-center font-semibold tabular-nums align-middle whitespace-nowrap">
                       {row.qty}
                     </td>
-                    <td className="border border-[#C5D1CC] px-2.5 py-2 text-[#2C3E37]">
+                    <td className="border border-[#C5D1CC] px-2.5 py-1.5 align-middle">
                       {formattedComment}
                     </td>
-                    <td className="border border-[#C5D1CC] px-2.5 py-2 text-[#2C3E37]">
+                    <td className="border border-[#C5D1CC] px-2.5 py-1.5 align-middle">
                       {row.companyName || request.companyName || '—'}
                     </td>
                   </tr>
@@ -241,14 +197,14 @@ export function PrintableFormDocument({
               <tr className="bg-[#F9FBFA]">
                 <td
                   colSpan={3}
-                  className="border border-[#C5D1CC] px-2.5 py-2 text-right font-semibold text-[#2C3E37]"
+                  className="border border-[#C5D1CC] px-2.5 py-2 text-right font-semibold"
                 >
                   Total Expired / Stock-Out Qty
                 </td>
-                <td className="border border-[#C5D1CC] px-2.5 py-2 text-right font-bold tabular-nums text-[#0F1D18]">
+                <td className="border border-[#C5D1CC] px-2.5 py-2 text-center font-bold tabular-nums">
                   {expiredTotalQty}
                 </td>
-                <td colSpan={2} className="border border-[#C5D1CC] px-2.5 py-2 text-xs text-[#556A62]">
+                <td colSpan={2} className="border border-[#C5D1CC] px-2.5 py-2">
                   {request.items.length} line item(s)
                 </td>
               </tr>

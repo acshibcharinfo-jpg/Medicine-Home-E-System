@@ -21,6 +21,7 @@ import { isSupabaseConfigured } from './lib/supabase';
 import {
   addCompanyInSupabase,
   deleteCompanyInSupabase,
+  deleteRequestInSupabase,
   deleteUserInSupabase,
   fetchAllFromSupabase,
   insertRequestInSupabase,
@@ -29,6 +30,7 @@ import {
   updateRequestStatusInSupabase,
   upsertUserInSupabase,
 } from './services/supabaseService';
+import { downloadElementAsPdf } from './utils/pdf';
 import { LoginView } from './components/LoginView';
 import { AdminPanel } from './components/AdminPanel';
 import { EmployeePanel } from './components/EmployeePanel';
@@ -50,8 +52,10 @@ export default function App() {
 
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [printTarget, setPrintTarget] = useState<MedicineRequest | null>(null);
+  const [downloadTarget, setDownloadTarget] = useState<MedicineRequest | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const printTimerRef = useRef<number | null>(null);
+  const downloadRef = useRef<HTMLDivElement>(null);
 
   const currentUser = useMemo(() => {
     if (!sessionUserId) return null;
@@ -304,37 +308,20 @@ export default function App() {
   );
 
   const handleRejectRequest = useCallback(
-    (requestId: string, reason: string) => {
+    (requestId: string) => {
       if (!currentUser || currentUser.role !== 'manager') return;
       const target = requests.find((r) => r.id === requestId);
-      const reviewedAt = new Date().toISOString();
-      const finalReason = reason || 'Rejected by Manager.';
-      setRequests((prev) =>
-        prev.map((req) => {
-          if (req.id !== requestId) return req;
-          return {
-            ...req,
-            status: 'rejected',
-            approvedById: currentUser.id,
-            approvedByName: currentUser.fullName,
-            reviewedAt,
-            rejectionReason: finalReason,
-          };
-        })
-      );
+      setRequests((prev) => prev.filter((req) => req.id !== requestId));
+      setPreview((prev) => (prev?.request.id === requestId ? null : prev));
+      setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
+      setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
       if (isSupabaseConfigured) {
-        void updateRequestStatusInSupabase(requestId, {
-          status: 'rejected',
-          approvedById: currentUser.id,
-          approvedByName: currentUser.fullName,
-          reviewedAt,
-          rejectionReason: finalReason,
-        }).then((res) => {
-          if (!res.ok) notify('error', `Failed to save rejection in Supabase: ${res.error}`);
+        void deleteRequestInSupabase(requestId).then((res) => {
+          if (!res.ok) notify('error', `Failed to delete rejected request in Supabase: ${res.error}`);
         });
       }
       if (target) {
-        notify('info', `Rejected request ${target.refNo}.`);
+        notify('info', `Rejected and permanently deleted ${target.refNo}.`);
       }
     },
     [currentUser, requests, notify]
@@ -350,6 +337,45 @@ export default function App() {
     }, 120);
   }, []);
 
+  const handleDownloadRequest = useCallback(
+    (req: MedicineRequest) => {
+      if (downloadTarget) return;
+      setDownloadTarget(req);
+    },
+    [downloadTarget]
+  );
+
+  useEffect(() => {
+    if (!downloadTarget) return;
+    let cancelled = false;
+    const rafId = window.requestAnimationFrame(() => {
+      const node = downloadRef.current;
+      if (!node || cancelled) {
+        setDownloadTarget(null);
+        return;
+      }
+      void downloadElementAsPdf(node, `Medicine-Home-${downloadTarget.refNo}.pdf`)
+        .then(() => {
+          if (!cancelled) {
+            notify('success', `Downloaded PDF: ${downloadTarget.refNo}.pdf`);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            notify('info', 'Opening print dialog to save as PDF.');
+            handlePrintRequest(downloadTarget);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setDownloadTarget(null);
+        });
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [downloadTarget, notify, handlePrintRequest]);
+
   return (
     <>
       {/* Dedicated A4 Print Container — hidden on screen, sole content on print */}
@@ -363,6 +389,23 @@ export default function App() {
           />
         )}
       </div>
+
+      {/* Offscreen A4 Container for direct PDF Download */}
+      {downloadTarget && (
+        <div
+          aria-hidden="true"
+          className="no-print fixed -left-[10000px] top-0 w-[820px] bg-white pointer-events-none"
+        >
+          <div ref={downloadRef} className="bg-white">
+            <PrintableFormDocument
+              request={downloadTarget}
+              staffSignatureFallback={
+                users.find((u) => u.id === downloadTarget.staffId)?.signatureDataUrl
+              }
+            />
+          </div>
+        </div>
+      )}
 
       {/* Main Screen Application */}
       <div className="no-print">
@@ -391,6 +434,7 @@ export default function App() {
             onResetSystem={handleResetSystem}
             onPreviewRequest={(request) => setPreview({ request, canReview: false })}
             onPrintRequest={handlePrintRequest}
+            onDownloadRequest={handleDownloadRequest}
             onNotify={notify}
           />
         ) : currentUser.role === 'employee' ? (
@@ -405,6 +449,7 @@ export default function App() {
             onAddCompany={handleAddCompany}
             onPreviewRequest={(request) => setPreview({ request, canReview: false })}
             onPrintRequest={handlePrintRequest}
+            onDownloadRequest={handleDownloadRequest}
             onNotify={notify}
           />
         ) : (
@@ -416,6 +461,7 @@ export default function App() {
             onLogout={handleLogout}
             onPreviewRequest={(request, canReview) => setPreview({ request, canReview })}
             onPrintRequest={handlePrintRequest}
+            onDownloadRequest={handleDownloadRequest}
             onApproveRequest={handleApproveRequest}
           />
         )}
@@ -434,6 +480,7 @@ export default function App() {
             canReview={preview.canReview}
             onClose={() => setPreview(null)}
             onPrint={handlePrintRequest}
+            onDownload={handleDownloadRequest}
             onApprove={handleApproveRequest}
             onReject={handleRejectRequest}
           />

@@ -9,6 +9,7 @@ import {
   X,
   FileText,
   Printer,
+  Download,
   Eye,
   Power,
   Building2,
@@ -43,6 +44,7 @@ interface AdminPanelProps {
   onResetSystem: () => void;
   onPreviewRequest: (req: MedicineRequest) => void;
   onPrintRequest: (req: MedicineRequest) => void;
+  onDownloadRequest: (req: MedicineRequest) => void;
   onNotify: (kind: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -81,6 +83,7 @@ export function AdminPanel({
   onResetSystem,
   onPreviewRequest,
   onPrintRequest,
+  onDownloadRequest,
   onNotify,
 }: AdminPanelProps) {
   const isMixed = language === 'mixed';
@@ -104,7 +107,7 @@ export function AdminPanel({
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
   const [reqSearch, setReqSearch] = useState('');
-  const [reqFilter, setReqFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [reqFilter, setReqFilter] = useState<'all' | 'pending' | 'approved'>('all');
 
   const manageableUsers = useMemo(
     () => users.filter((u) => u.role !== 'admin'),
@@ -769,7 +772,7 @@ export function AdminPanel({
             </div>
 
             <div className="inline-flex items-center gap-1 p-1 bg-[#E9EFEC] rounded-md self-start sm:self-auto">
-              {(['all', 'pending', 'approved', 'rejected'] as const).map((status) => (
+              {(['all', 'pending', 'approved'] as const).map((status) => (
                 <button
                   key={status}
                   type="button"
@@ -854,6 +857,14 @@ export function AdminPanel({
                             >
                               <Eye className="w-3.5 h-3.5" />
                               View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDownloadRequest(req)}
+                              className="h-8 w-8 inline-flex items-center justify-center text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded cursor-pointer"
+                              title="Download PDF"
+                            >
+                              <Download className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"

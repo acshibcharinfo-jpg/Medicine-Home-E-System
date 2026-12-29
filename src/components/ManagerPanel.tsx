@@ -5,6 +5,7 @@ import {
   Search,
   Eye,
   Printer,
+  Download,
   Check,
 } from 'lucide-react';
 import { MedicineRequest, UiLanguage, User } from '../types';
@@ -21,6 +22,7 @@ interface ManagerPanelProps {
   onLogout: () => void;
   onPreviewRequest: (req: MedicineRequest, canReview: boolean) => void;
   onPrintRequest: (req: MedicineRequest) => void;
+  onDownloadRequest: (req: MedicineRequest) => void;
   onApproveRequest: (requestId: string) => void;
 }
 
@@ -32,13 +34,13 @@ export function ManagerPanel({
   onLogout,
   onPreviewRequest,
   onPrintRequest,
+  onDownloadRequest,
   onApproveRequest,
 }: ManagerPanelProps) {
   const isMixed = language === 'mixed';
   const [activeTab, setActiveTab] = useState<ManagerTab>('inbox');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'requisition' | 'expired'>('all');
-  const [archiveStatus, setArchiveStatus] = useState<'approved' | 'rejected'>('approved');
 
   const pendingRequests = useMemo(
     () => requests.filter((r) => r.status === 'pending'),
@@ -47,11 +49,6 @@ export function ManagerPanel({
 
   const approvedRequests = useMemo(
     () => requests.filter((r) => r.status === 'approved'),
-    [requests]
-  );
-
-  const rejectedRequests = useMemo(
-    () => requests.filter((r) => r.status === 'rejected'),
     [requests]
   );
 
@@ -70,9 +67,8 @@ export function ManagerPanel({
   }, [pendingRequests, search, typeFilter]);
 
   const filteredArchive = useMemo(() => {
-    const source = archiveStatus === 'approved' ? approvedRequests : rejectedRequests;
     const q = search.trim().toLowerCase();
-    return source.filter((r) => {
+    return approvedRequests.filter((r) => {
       if (typeFilter !== 'all' && r.type !== typeFilter) return false;
       if (!q) return true;
       return (
@@ -82,7 +78,7 @@ export function ManagerPanel({
         r.items.some((item) => item.productName.toLowerCase().includes(q))
       );
     });
-  }, [approvedRequests, rejectedRequests, archiveStatus, search, typeFilter]);
+  }, [approvedRequests, search, typeFilter]);
 
   const navItems: NavItem[] = [
     {
@@ -123,7 +119,7 @@ export function ManagerPanel({
     >
       <div className="space-y-6">
         {/* Summary Row + Signature Stamp Preview */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white border border-[#DCE3E0] rounded-lg px-5 py-4">
             <p className="text-xs font-medium text-[#556A62]">Pending Inbox</p>
             <p className="text-2xl font-bold text-[#B45309] mt-1 tabular-nums">
@@ -134,12 +130,6 @@ export function ManagerPanel({
             <p className="text-xs font-medium text-[#556A62]">Approved Archive</p>
             <p className="text-2xl font-bold text-[#15803D] mt-1 tabular-nums">
               {approvedRequests.length}
-            </p>
-          </div>
-          <div className="bg-white border border-[#DCE3E0] rounded-lg px-5 py-4">
-            <p className="text-xs font-medium text-[#556A62]">Rejected Forms</p>
-            <p className="text-2xl font-bold text-[#556A62] mt-1 tabular-nums">
-              {rejectedRequests.length}
             </p>
           </div>
           <div className="bg-white border border-[#DCE3E0] rounded-lg px-5 py-3 flex items-center justify-between gap-3">
@@ -167,32 +157,6 @@ export function ManagerPanel({
         {/* Toolbar */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            {activeTab === 'archive' && (
-              <div className="inline-flex items-center gap-1 p-1 bg-[#E9EFEC] rounded-md">
-                <button
-                  type="button"
-                  onClick={() => setArchiveStatus('approved')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
-                    archiveStatus === 'approved'
-                      ? 'bg-white text-[#0F1D18] shadow-xs'
-                      : 'text-[#556A62] hover:text-[#0F1D18]'
-                  }`}
-                >
-                  Approved ({approvedRequests.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setArchiveStatus('rejected')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
-                    archiveStatus === 'rejected'
-                      ? 'bg-white text-[#0F1D18] shadow-xs'
-                      : 'text-[#556A62] hover:text-[#0F1D18]'
-                  }`}
-                >
-                  Rejected ({rejectedRequests.length})
-                </button>
-              </div>
-            )}
 
             <div className="inline-flex items-center gap-1 p-1 bg-[#E9EFEC] rounded-md">
               {(['all', 'requisition', 'expired'] as const).map((t) => (
@@ -275,14 +239,23 @@ export function ManagerPanel({
                           {req.items.length}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-2">
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => onPreviewRequest(req, true)}
-                              className="h-8 px-3 inline-flex items-center gap-1 text-xs font-semibold text-[#0F1D18] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded transition-colors cursor-pointer whitespace-nowrap"
+                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-[#0F1D18] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded transition-colors cursor-pointer whitespace-nowrap"
                             >
                               <Eye className="w-3.5 h-3.5" />
                               View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDownloadRequest(req)}
+                              title="Download PDF"
+                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Download
                             </button>
                             <button
                               type="button"
@@ -314,9 +287,7 @@ export function ManagerPanel({
                     <th className="px-4 py-3">Form Type</th>
                     <th className="px-4 py-3">Staff</th>
                     <th className="px-4 py-3">Date</th>
-                    <th className="px-4 py-3">
-                      {archiveStatus === 'approved' ? 'Signed & Approved' : 'Reviewed / Reason'}
-                    </th>
+                    <th className="px-4 py-3">Signed &amp; Approved</th>
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -324,7 +295,7 @@ export function ManagerPanel({
                   {filteredArchive.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-14 text-center text-sm text-[#556A62]">
-                        No {archiveStatus} forms match your filter.
+                        No approved forms match your filter.
                       </td>
                     </tr>
                   ) : (
@@ -378,8 +349,17 @@ export function ManagerPanel({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onPrintRequest(req)}
+                              onClick={() => onDownloadRequest(req)}
+                              title="Download PDF"
                               className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Download
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onPrintRequest(req)}
+                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#2C3E37] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
                             >
                               <Printer className="w-3.5 h-3.5" />
                               Print

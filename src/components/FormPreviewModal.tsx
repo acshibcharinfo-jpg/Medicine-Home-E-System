@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Printer, X, Ban } from 'lucide-react';
+import { Check, Download, Printer, X, Trash2 } from 'lucide-react';
 import { MedicineRequest, User } from '../types';
 import { PrintableFormDocument } from './PrintableFormDocument';
 
@@ -10,8 +10,9 @@ interface FormPreviewModalProps {
   canReview?: boolean;
   onClose: () => void;
   onPrint: (request: MedicineRequest) => void;
+  onDownload?: (request: MedicineRequest) => void;
   onApprove?: (requestId: string) => void;
-  onReject?: (requestId: string, reason: string) => void;
+  onReject?: (requestId: string) => void;
 }
 
 export function FormPreviewModal({
@@ -21,19 +22,21 @@ export function FormPreviewModal({
   canReview = false,
   onClose,
   onPrint,
+  onDownload,
   onApprove,
   onReject,
 }: FormPreviewModalProps) {
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState('');
+  const [confirmReject, setConfirmReject] = useState(false);
 
   const showManagerActions = canReview && currentUser.role === 'manager' && request.status === 'pending';
+  const canDownload =
+    Boolean(onDownload) &&
+    (currentUser.role === 'manager' || currentUser.role === 'admin' || request.status === 'approved');
 
   function handleConfirmReject() {
     if (!onReject) return;
-    onReject(request.id, reason.trim());
-    setRejecting(false);
-    setReason('');
+    onReject(request.id);
+    setConfirmReject(false);
     onClose();
   }
 
@@ -59,6 +62,16 @@ export function FormPreviewModal({
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            {canDownload && onDownload && (
+              <button
+                type="button"
+                onClick={() => onDownload(request)}
+                className="h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download PDF
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onPrint(request)}
@@ -89,7 +102,7 @@ export function FormPreviewModal({
         {/* Manager Approval Action Bar */}
         {showManagerActions && (
           <div className="bg-white border-t border-[#DCE3E0] px-4 sm:px-6 py-4">
-            {!currentUser.signatureDataUrl && !rejecting && (
+            {!currentUser.signatureDataUrl && !confirmReject && (
               <p className="text-xs text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] rounded-md px-3 py-2 mb-3">
                 Note: No signature image is uploaded to your manager account yet. Approval will
                 display your printed name ({currentUser.fullName}). Ask Admin to upload your PNG/JPG
@@ -97,26 +110,15 @@ export function FormPreviewModal({
               </p>
             )}
 
-            {rejecting ? (
-              <div className="space-y-3">
-                <label
-                  htmlFor="reject-reason"
-                  className="block text-xs font-semibold text-[#2C3E37]"
-                >
-                  Rejection reason (optional)
-                </label>
-                <textarea
-                  id="reject-reason"
-                  rows={2}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Write a brief note for the staff member..."
-                  className="w-full px-3 py-2 text-sm border border-[#C5D1CC] rounded-md focus:border-[#B91C1C] outline-none"
-                />
-                <div className="flex items-center justify-end gap-2">
+            {confirmReject ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs font-medium text-[#991B1B]">
+                  Rejecting will permanently delete this form. There will be no record left.
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setRejecting(false)}
+                    onClick={() => setConfirmReject(false)}
                     className="h-9 px-4 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] rounded-md hover:bg-[#F6F8F7] cursor-pointer"
                   >
                     Cancel
@@ -126,8 +128,8 @@ export function FormPreviewModal({
                     onClick={handleConfirmReject}
                     className="h-9 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-md cursor-pointer"
                   >
-                    <Ban className="w-3.5 h-3.5" />
-                    Confirm Reject
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Reject &amp; Delete
                   </button>
                 </div>
               </div>
@@ -139,10 +141,10 @@ export function FormPreviewModal({
                 <div className="flex items-center gap-2.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setRejecting(true)}
+                    onClick={() => setConfirmReject(true)}
                     className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#B91C1C] bg-white border border-[#FCA5A5] hover:bg-[#FEF2F2] rounded-md transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Ban className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" />
                     Reject
                   </button>
                   <button

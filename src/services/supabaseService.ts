@@ -246,6 +246,12 @@ export async function updateRequestStatusInSupabase(
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
+export async function deleteRequestInSupabase(requestId: string): Promise<ServiceResult> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+  const { error } = await supabase.from('mh_requests').delete().eq('id', requestId);
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
 export async function resetSystemInSupabase(
   defaultUsers: User[],
   defaultCompanies: string[]

@@ -9,6 +9,7 @@ import {
   Send,
   Eye,
   Printer,
+  Download,
   RotateCcw,
   Search,
 } from 'lucide-react';
@@ -45,6 +46,7 @@ interface EmployeePanelProps {
   onAddCompany: (companyName: string) => void;
   onPreviewRequest: (req: MedicineRequest) => void;
   onPrintRequest: (req: MedicineRequest) => void;
+  onDownloadRequest: (req: MedicineRequest) => void;
   onNotify: (kind: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -88,6 +90,7 @@ export function EmployeePanel({
   onAddCompany,
   onPreviewRequest,
   onPrintRequest,
+  onDownloadRequest,
   onNotify,
 }: EmployeePanelProps) {
   const isMixed = language === 'mixed';
@@ -114,7 +117,7 @@ export function EmployeePanel({
   const [expError, setExpError] = useState('');
 
   // Approved / history filter state
-  const [historyFilter, setHistoryFilter] = useState<'approved' | 'pending' | 'rejected' | 'all'>(
+  const [historyFilter, setHistoryFilter] = useState<'approved' | 'pending' | 'all'>(
     'approved'
   );
   const [historyType, setHistoryType] = useState<'all' | 'requisition' | 'expired'>('all');
@@ -530,14 +533,25 @@ export function EmployeePanel({
                                 View
                               </button>
                               {req.status === 'approved' && (
-                                <button
-                                  type="button"
-                                  onClick={() => onPrintRequest(req)}
-                                  className="h-8 w-8 inline-flex items-center justify-center text-[#556A62] hover:text-[#0F1D18] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
-                                  title="Print form"
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => onDownloadRequest(req)}
+                                    className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded cursor-pointer"
+                                    title="Download PDF"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    Download
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onPrintRequest(req)}
+                                    className="h-8 w-8 inline-flex items-center justify-center text-[#556A62] hover:text-[#0F1D18] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
+                                    title="Print form"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>
@@ -560,39 +574,38 @@ export function EmployeePanel({
         >
           <FormHeader compact />
 
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
-            <div>
-              <h2 className="text-xl font-bold text-[#0F1D18] underline underline-offset-4 decoration-[#0B6B53]/50">
-                Requisition From
-              </h2>
-              <p className="text-xs text-[#556A62] mt-1">
-                {isMixed
-                  ? 'ওষুধের নাম, স্টক ও অর্ডার পরিমাণ পূরণ করে অনুমোদনের জন্য পাঠান।'
-                  : 'Enter medicine items with stock and order quantities, then submit for manager approval.'}
-              </p>
+          <div className="text-center mb-5">
+            <h2 className="text-xl font-bold text-[#0F1D18] underline underline-offset-4 decoration-[#0B6B53]/50">
+              Requisition From
+            </h2>
+            <p className="text-xs text-[#556A62] mt-1">
+              {isMixed
+                ? 'ওষুধের নাম, স্টক ও অর্ডার পরিমাণ পূরণ করে অনুমোদনের জন্য পাঠান।'
+                : 'Enter medicine items with stock and order quantities, then submit for manager approval.'}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
+            <div className="text-sm">
+              <label className="block text-xs text-[#556A62] mb-1">Staff Name</label>
+              <input
+                type="text"
+                value={currentUser.fullName}
+                readOnly
+                className="h-9 px-3 text-sm font-semibold bg-[#F6F8F7] border border-[#DCE3E0] rounded-md text-[#0F1D18] w-full sm:w-56"
+              />
             </div>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="text-sm">
-                <label className="block text-xs text-[#556A62] mb-1">Staff Name</label>
-                <input
-                  type="text"
-                  value={currentUser.fullName}
-                  readOnly
-                  className="h-9 px-3 text-sm font-semibold bg-[#F6F8F7] border border-[#DCE3E0] rounded-md text-[#0F1D18] w-full sm:w-48"
-                />
-              </div>
-              <div className="text-sm">
-                <label htmlFor="req-date" className="block text-xs text-[#556A62] mb-1">
-                  Date
-                </label>
-                <input
-                  id="req-date"
-                  type="date"
-                  value={reqDate}
-                  onChange={(e) => setReqDate(e.target.value)}
-                  className="h-9 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:w-40 tabular-nums"
-                />
-              </div>
+            <div className="text-sm">
+              <label htmlFor="req-date" className="block text-xs text-[#556A62] mb-1">
+                Date
+              </label>
+              <input
+                id="req-date"
+                type="date"
+                value={reqDate}
+                onChange={(e) => setReqDate(e.target.value)}
+                className="h-9 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:w-40 tabular-nums"
+              />
             </div>
           </div>
 
@@ -793,39 +806,38 @@ export function EmployeePanel({
         >
           <FormHeader compact />
 
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
-            <div>
-              <h2 className="text-xl font-bold text-[#0F1D18] underline underline-offset-4 decoration-[#0B6B53]/50">
-                Expired Medicine List
-              </h2>
-              <p className="text-xs text-[#556A62] mt-1">
-                {isMixed
-                  ? 'কোম্পানি নির্বাচন করে মেয়াদোত্তীর্ণ বা স্টক আউট ওষুধের তালিকা অনুমোদনের জন্য পাঠান।'
-                  : 'Select the pharmaceutical company and list stock-out or expired medicines.'}
-              </p>
+          <div className="text-center mb-5">
+            <h2 className="text-xl font-bold text-[#0F1D18] underline underline-offset-4 decoration-[#0B6B53]/50">
+              Expired Medicine List
+            </h2>
+            <p className="text-xs text-[#556A62] mt-1">
+              {isMixed
+                ? 'কোম্পানি নির্বাচন করে মেয়াদোত্তীর্ণ বা স্টক আউট ওষুধের তালিকা অনুমোদনের জন্য পাঠান।'
+                : 'Select the pharmaceutical company and list stock-out or expired medicines.'}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
+            <div className="text-sm">
+              <label className="block text-xs text-[#556A62] mb-1">Staff Name</label>
+              <input
+                type="text"
+                value={currentUser.fullName}
+                readOnly
+                className="h-9 px-3 text-sm font-semibold bg-[#F6F8F7] border border-[#DCE3E0] rounded-md text-[#0F1D18] w-full sm:w-56"
+              />
             </div>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div>
-                <label className="block text-xs text-[#556A62] mb-1">Staff Name</label>
-                <input
-                  type="text"
-                  value={currentUser.fullName}
-                  readOnly
-                  className="h-9 px-3 text-sm font-semibold bg-[#F6F8F7] border border-[#DCE3E0] rounded-md text-[#0F1D18] w-full sm:w-44"
-                />
-              </div>
-              <div>
-                <label htmlFor="exp-date" className="block text-xs text-[#556A62] mb-1">
-                  Date
-                </label>
-                <input
-                  id="exp-date"
-                  type="date"
-                  value={expDate}
-                  onChange={(e) => setExpDate(e.target.value)}
-                  className="h-9 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:w-40 tabular-nums"
-                />
-              </div>
+            <div className="text-sm">
+              <label htmlFor="exp-date" className="block text-xs text-[#556A62] mb-1">
+                Date
+              </label>
+              <input
+                id="exp-date"
+                type="date"
+                value={expDate}
+                onChange={(e) => setExpDate(e.target.value)}
+                className="h-9 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:w-40 tabular-nums"
+              />
             </div>
           </div>
 
@@ -1041,7 +1053,7 @@ export function EmployeePanel({
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center gap-1 p-1 bg-[#E9EFEC] rounded-md">
-                {(['approved', 'pending', 'rejected', 'all'] as const).map((status) => (
+                {(['approved', 'pending', 'all'] as const).map((status) => (
                   <button
                     key={status}
                     type="button"
@@ -1152,15 +1164,28 @@ export function EmployeePanel({
                               <Eye className="w-3.5 h-3.5" />
                               View
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onPrintRequest(req)}
-                              title="Print Form"
-                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#2C3E37] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              Print
-                            </button>
+                            {req.status === 'approved' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onDownloadRequest(req)}
+                                  title="Download PDF"
+                                  className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  Download
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onPrintRequest(req)}
+                                  title="Print Form"
+                                  className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#2C3E37] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  Print
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
