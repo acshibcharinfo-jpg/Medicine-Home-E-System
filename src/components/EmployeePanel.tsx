@@ -1,0 +1,1161 @@
+import { FormEvent, useMemo, useState } from 'react';
+import {
+  LayoutDashboard,
+  ClipboardPlus,
+  PackageMinus,
+  CheckCircle2,
+  Plus,
+  Minus,
+  Send,
+  Eye,
+  Printer,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
+import {
+  ExpiredCommentType,
+  ExpiredRequest,
+  ExpiredRow,
+  MedicineRequest,
+  QuantityUnit,
+  RequisitionRequest,
+  RequisitionRow,
+  UiLanguage,
+  User,
+} from '../types';
+import {
+  formatDisplayDate,
+  generateId,
+  generateRefNo,
+  getTodayISO,
+} from '../utils/storage';
+import { AppShell, NavItem } from './AppShell';
+import { FormHeader } from './FormHeader';
+
+type EmployeeTab = 'dashboard' | 'requisition' | 'expired' | 'approved';
+
+interface EmployeePanelProps {
+  currentUser: User;
+  requests: MedicineRequest[];
+  companies: string[];
+  language: UiLanguage;
+  onToggleLanguage: () => void;
+  onLogout: () => void;
+  onSubmitRequest: (req: MedicineRequest) => void;
+  onAddCompany: (companyName: string) => void;
+  onPreviewRequest: (req: MedicineRequest) => void;
+  onPrintRequest: (req: MedicineRequest) => void;
+  onNotify: (kind: 'success' | 'error' | 'info', message: string) => void;
+}
+
+function createEmptyReqRow(sl: number): RequisitionRow {
+  return {
+    id: generateId('rr'),
+    sl,
+    productName: '',
+    barcode: '',
+    stockQty: '',
+    stockUnit: 'Pcs',
+    orderQty: '',
+    orderUnit: 'Pcs',
+    companyName: '',
+  };
+}
+
+function createEmptyExpRow(sl: number): ExpiredRow {
+  return {
+    id: generateId('er'),
+    sl,
+    productName: '',
+    barcode: '',
+    qty: '',
+    commentType: '',
+    expiryDate: '',
+    comment: '',
+  };
+}
+
+export function EmployeePanel({
+  currentUser,
+  requests,
+  companies,
+  language,
+  onToggleLanguage,
+  onLogout,
+  onSubmitRequest,
+  onAddCompany,
+  onPreviewRequest,
+  onPrintRequest,
+  onNotify,
+}: EmployeePanelProps) {
+  const isMixed = language === 'mixed';
+  const [activeTab, setActiveTab] = useState<EmployeeTab>('dashboard');
+
+  // Requisition form state
+  const [reqDate, setReqDate] = useState<string>(getTodayISO());
+  const [reqRows, setReqRows] = useState<RequisitionRow[]>([
+    createEmptyReqRow(1),
+    createEmptyReqRow(2),
+    createEmptyReqRow(3),
+  ]);
+  const [reqError, setReqError] = useState('');
+
+  // Expired Medicine form state
+  const [expDate, setExpDate] = useState<string>(getTodayISO());
+  const [expCompany, setExpCompany] = useState<string>('');
+  const [customCompany, setCustomCompany] = useState<string>('');
+  const [showCustomCompany, setShowCustomCompany] = useState(false);
+  const [expRows, setExpRows] = useState<ExpiredRow[]>([
+    createEmptyExpRow(1),
+    createEmptyExpRow(2),
+    createEmptyExpRow(3),
+  ]);
+  const [expError, setExpError] = useState('');
+
+  // Approved / history filter state
+  const [historyFilter, setHistoryFilter] = useState<'approved' | 'pending' | 'rejected' | 'all'>(
+    'approved'
+  );
+  const [historyType, setHistoryType] = useState<'all' | 'requisition' | 'expired'>('all');
+  const [historySearch, setHistorySearch] = useState('');
+
+  const myRequests = useMemo(
+    () => requests.filter((r) => r.staffId === currentUser.id),
+    [requests, currentUser.id]
+  );
+
+  const myApprovedCount = useMemo(
+    () => myRequests.filter((r) => r.status === 'approved').length,
+    [myRequests]
+  );
+
+  const myPendingCount = useMemo(
+    () => myRequests.filter((r) => r.status === 'pending').length,
+    [myRequests]
+  );
+
+  const filteredHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return myRequests.filter((r) => {
+      if (historyFilter !== 'all' && r.status !== historyFilter) return false;
+      if (historyType !== 'all' && r.type !== historyType) return false;
+      if (!q) return true;
+      return (
+        r.refNo.toLowerCase().includes(q) ||
+        (r.type === 'expired' && r.companyName.toLowerCase().includes(q)) ||
+        r.items.some((i) => i.productName.toLowerCase().includes(q))
+      );
+    });
+  }, [myRequests, historyFilter, historyType, historySearch]);
+
+  const navItems: NavItem[] = [
+    {
+      id: 'dashboard',
+      label: isMixed ? 'Dashboard (ড্যাশবোর্ড)' : 'Dashboard',
+      icon: <LayoutDashboard className="w-4 h-4" />,
+    },
+    {
+      id: 'requisition',
+      label: isMixed ? 'রিকুজিশন তৈরি' : 'Create Requisition',
+      icon: <ClipboardPlus className="w-4 h-4" />,
+    },
+    {
+      id: 'expired',
+      label: isMixed ? 'স্টক আউট রিকুয়েস্ট' : 'Stock Out / Expired',
+      icon: <PackageMinus className="w-4 h-4" />,
+    },
+    {
+      id: 'approved',
+      label: isMixed ? 'অ্যাপ্রুভড' : 'Approved',
+      icon: <CheckCircle2 className="w-4 h-4" />,
+      count: myApprovedCount,
+    },
+  ];
+
+  // Requisition table handlers
+  function updateReqRow(rowId: string, field: keyof Omit<RequisitionRow, 'id' | 'sl'>, val: string) {
+    setReqRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, [field]: val } : r)));
+  }
+
+  function addReqRow() {
+    setReqRows((prev) => [...prev, createEmptyReqRow(prev.length + 1)]);
+  }
+
+  function removeReqRow(rowId: string) {
+    setReqRows((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev
+        .filter((r) => r.id !== rowId)
+        .map((r, idx) => ({ ...r, sl: idx + 1 }));
+    });
+  }
+
+  function resetReqForm() {
+    setReqDate(getTodayISO());
+    setReqRows([createEmptyReqRow(1), createEmptyReqRow(2), createEmptyReqRow(3)]);
+    setReqError('');
+  }
+
+  function handleSubmitRequisition(e: FormEvent) {
+    e.preventDefault();
+    setReqError('');
+
+    const filled = reqRows.filter((r) => r.productName.trim().length > 0);
+    if (filled.length === 0) {
+      setReqError('Please enter at least one product name before submitting.');
+      return;
+    }
+    const missingOrder = filled.find((r) => !r.orderQty.trim() || Number(r.orderQty) <= 0);
+    if (missingOrder) {
+      setReqError(`Please enter a valid Order Quantity for "${missingOrder.productName}".`);
+      return;
+    }
+
+    const cleanedRows: RequisitionRow[] = filled.map((r, idx) => ({
+      ...r,
+      sl: idx + 1,
+      productName: r.productName.trim(),
+      barcode: r.barcode.trim(),
+      stockQty: r.stockQty.trim() || '0',
+      stockUnit: (r.stockUnit || 'Pcs') as QuantityUnit,
+      orderQty: r.orderQty.trim(),
+      orderUnit: (r.orderUnit || 'Pcs') as QuantityUnit,
+      companyName: r.companyName.trim(),
+    }));
+
+    cleanedRows.forEach((row) => {
+      if (row.companyName) onAddCompany(row.companyName);
+    });
+
+    const newReq: RequisitionRequest = {
+      id: generateId('req'),
+      refNo: generateRefNo('requisition', requests),
+      type: 'requisition',
+      status: 'pending',
+      staffId: currentUser.id,
+      staffName: currentUser.fullName,
+      staffSignature: currentUser.signatureDataUrl,
+      date: reqDate || getTodayISO(),
+      submittedAt: new Date().toISOString(),
+      items: cleanedRows,
+    };
+
+    onSubmitRequest(newReq);
+    onNotify('success', `Requisition ${newReq.refNo} sent to Manager's Inbox.`);
+    resetReqForm();
+    setHistoryFilter('pending');
+    setActiveTab('approved');
+  }
+
+  // Expired Medicine table handlers
+  function updateExpRow(rowId: string, field: keyof Omit<ExpiredRow, 'id' | 'sl'>, val: string) {
+    setExpRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, [field]: val } : r)));
+  }
+
+  function updateExpCommentType(rowId: string, commentType: ExpiredCommentType) {
+    setExpRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        const nextExpiry = commentType === 'expired' ? r.expiryDate || '' : '';
+        const formatted =
+          commentType === 'expired'
+            ? nextExpiry
+              ? `Expired (Exp: ${formatDisplayDate(nextExpiry)})`
+              : 'Expired'
+            : commentType === 'damage'
+              ? 'Damage'
+              : '';
+        return {
+          ...r,
+          commentType,
+          expiryDate: nextExpiry,
+          comment: formatted,
+        };
+      })
+    );
+  }
+
+  function updateExpExpiryDate(rowId: string, dateVal: string) {
+    setExpRows((prev) =>
+      prev.map((r) =>
+        r.id === rowId
+          ? {
+              ...r,
+              expiryDate: dateVal,
+              comment: dateVal ? `Expired (Exp: ${formatDisplayDate(dateVal)})` : 'Expired',
+            }
+          : r
+      )
+    );
+  }
+
+  function addExpRow() {
+    setExpRows((prev) => [...prev, createEmptyExpRow(prev.length + 1)]);
+  }
+
+  function removeExpRow(rowId: string) {
+    setExpRows((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev
+        .filter((r) => r.id !== rowId)
+        .map((r, idx) => ({ ...r, sl: idx + 1 }));
+    });
+  }
+
+  function handleSaveCustomCompany() {
+    const trimmed = customCompany.trim();
+    if (!trimmed) return;
+    onAddCompany(trimmed);
+    setExpCompany(trimmed);
+    setCustomCompany('');
+    setShowCustomCompany(false);
+    onNotify('info', `Added "${trimmed}" to company list.`);
+  }
+
+  function resetExpForm() {
+    setExpDate(getTodayISO());
+    setExpCompany('');
+    setCustomCompany('');
+    setShowCustomCompany(false);
+    setExpRows([createEmptyExpRow(1), createEmptyExpRow(2), createEmptyExpRow(3)]);
+    setExpError('');
+  }
+
+  function handleSubmitExpired(e: FormEvent) {
+    e.preventDefault();
+    setExpError('');
+
+    const finalCompany = (showCustomCompany && customCompany.trim()
+      ? customCompany.trim()
+      : expCompany.trim());
+
+    if (!finalCompany) {
+      setExpError('Please select or add a Company Name.');
+      return;
+    }
+
+    const filled = expRows.filter((r) => r.productName.trim().length > 0);
+    if (filled.length === 0) {
+      setExpError('Please enter at least one expired or stock-out medicine.');
+      return;
+    }
+
+    const missingQty = filled.find((r) => !r.qty.trim() || Number(r.qty) <= 0);
+    if (missingQty) {
+      setExpError(`Please enter a valid Qty for "${missingQty.productName}".`);
+      return;
+    }
+
+    const missingCommentType = filled.find(
+      (r) => r.commentType !== 'expired' && r.commentType !== 'damage'
+    );
+    if (missingCommentType) {
+      setExpError(
+        `Please select Expired or Damage in Comment for "${missingCommentType.productName}".`
+      );
+      return;
+    }
+
+    const missingExpiryDate = filled.find(
+      (r) => r.commentType === 'expired' && !r.expiryDate?.trim()
+    );
+    if (missingExpiryDate) {
+      setExpError(
+        `Please enter the Expiry Date for "${missingExpiryDate.productName}".`
+      );
+      return;
+    }
+
+    onAddCompany(finalCompany);
+
+    const cleanedRows: ExpiredRow[] = filled.map((r, idx) => {
+      const commentType = r.commentType === 'damage' ? 'damage' : 'expired';
+      const expiryDate = commentType === 'expired' ? (r.expiryDate || '').trim() : undefined;
+      const comment =
+        commentType === 'expired' && expiryDate
+          ? `Expired (Exp: ${formatDisplayDate(expiryDate)})`
+          : commentType === 'expired'
+            ? 'Expired'
+            : 'Damage';
+      return {
+        ...r,
+        sl: idx + 1,
+        productName: r.productName.trim(),
+        barcode: r.barcode.trim(),
+        qty: r.qty.trim(),
+        commentType,
+        expiryDate,
+        comment,
+      };
+    });
+
+    const newExp: ExpiredRequest = {
+      id: generateId('exp'),
+      refNo: generateRefNo('expired', requests),
+      type: 'expired',
+      status: 'pending',
+      staffId: currentUser.id,
+      staffName: currentUser.fullName,
+      staffSignature: currentUser.signatureDataUrl,
+      companyName: finalCompany,
+      date: expDate || getTodayISO(),
+      submittedAt: new Date().toISOString(),
+      items: cleanedRows,
+    };
+
+    onSubmitRequest(newExp);
+    onNotify('success', `Expired Medicine List ${newExp.refNo} sent to Manager's Inbox.`);
+    resetExpForm();
+    setHistoryFilter('pending');
+    setActiveTab('approved');
+  }
+
+  const pageTitles: Record<EmployeeTab, string> = {
+    dashboard: isMixed ? 'Staff Dashboard (ড্যাশবোর্ড)' : 'Staff Dashboard',
+    requisition: isMixed ? 'রিকুজিশন তৈরি — Requisition From' : 'Create Requisition',
+    expired: isMixed ? 'স্টক আউট রিকুয়েস্ট — Expired Medicine List' : 'Stock Out / Expired Request',
+    approved: isMixed ? 'অ্যাপ্রুভড ও সাবমিশন তালিকা' : 'Approved & Submitted Forms',
+  };
+
+  return (
+    <AppShell
+      currentUser={currentUser}
+      language={language}
+      onToggleLanguage={onToggleLanguage}
+      onLogout={onLogout}
+      navItems={navItems}
+      activeTab={activeTab}
+      onSelectTab={(id) => setActiveTab(id as EmployeeTab)}
+      pageTitle={pageTitles[activeTab]}
+    >
+      {/* DASHBOARD */}
+      {activeTab === 'dashboard' && (
+        <div className="space-y-8">
+          {/* Recent Submissions */}
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-[#0F1D18]">
+                {isMixed ? 'Recent Submissions (সাম্প্রতিক আবেদন)' : 'Recent Submissions'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryFilter('all');
+                  setActiveTab('approved');
+                }}
+                className="text-xs font-semibold text-[#0B6B53] hover:underline cursor-pointer"
+              >
+                View all ({myRequests.length})
+              </button>
+            </div>
+            <div className="bg-white border border-[#DCE3E0] rounded-lg overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[#DCE3E0] bg-[#F9FBFA] text-xs font-semibold text-[#556A62]">
+                      <th className="px-4 py-3">Ref No</th>
+                      <th className="px-4 py-3">Form</th>
+                      <th className="px-4 py-3">Date</th>
+                      <th className="px-4 py-3 text-right">Items</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E9EFEC]">
+                    {myRequests.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-10 text-center text-sm text-[#556A62]">
+                          You have not submitted any requests yet. Start with a Requisition or
+                          Expired Medicine List above.
+                        </td>
+                      </tr>
+                    ) : (
+                      myRequests.slice(0, 5).map((req) => (
+                        <tr key={req.id} className="hover:bg-[#F9FBFA]">
+                          <td className="px-4 py-3 font-mono text-xs font-medium text-[#0F1D18] tabular-nums">
+                            {req.refNo}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="font-medium text-[#0F1D18]">
+                              {req.type === 'requisition' ? 'Requisition From' : 'Expired Medicine List'}
+                            </span>
+                            {req.type === 'expired' && (
+                              <span className="block text-xs text-[#556A62]">{req.companyName}</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums">
+                            {formatDisplayDate(req.date)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-[#2C3E37]">
+                            {req.items.length}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`text-xs font-semibold ${
+                                req.status === 'approved'
+                                  ? 'text-[#15803D]'
+                                  : req.status === 'rejected'
+                                    ? 'text-[#B91C1C]'
+                                    : 'text-[#B45309]'
+                              }`}
+                            >
+                              {req.status === 'approved'
+                                ? 'Approved'
+                                : req.status === 'rejected'
+                                  ? 'Rejected'
+                                  : 'Pending'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onPreviewRequest(req)}
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0F1D18] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View
+                              </button>
+                              {req.status === 'approved' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onPrintRequest(req)}
+                                  className="h-8 w-8 inline-flex items-center justify-center text-[#556A62] hover:text-[#0F1D18] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
+                                  title="Print form"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REQUISITION FORM */}
+      {activeTab === 'requisition' && (
+        <form
+          onSubmit={handleSubmitRequisition}
+          className="bg-white border border-[#DCE3E0] rounded-lg p-5 sm:p-8 max-w-[1040px] mx-auto"
+        >
+          <FormHeader compact />
+
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+            <div>
+              <h2 className="text-xl font-bold text-[#0F1D18] underline underline-offset-4 decoration-[#0B6B53]/50">
+                Requisition From
+              </h2>
+              <p className="text-xs text-[#556A62] mt-1">
+                {isMixed
+                  ? 'ওষুধের নাম, স্টক ও অর্ডার পরিমাণ পূরণ করে অনুমোদনের জন্য পাঠান।'
+                  : 'Enter medicine items with stock and order quantities, then submit for manager approval.'}
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <div className="text-sm">
+                <label className="block text-xs text-[#556A62] mb-1">Staff Name</label>
+                <input
+                  type="text"
+                  value={currentUser.fullName}
+                  readOnly
+                  className="h-9 px-3 text-sm font-semibold bg-[#F6F8F7] border border-[#DCE3E0] rounded-md text-[#0F1D18] w-full sm:w-48"
+                />
+              </div>
+              <div className="text-sm">
+                <label htmlFor="req-date" className="block text-xs text-[#556A62] mb-1">
+                  Date
+                </label>
+                <input
+                  id="req-date"
+                  type="date"
+                  value={reqDate}
+                  onChange={(e) => setReqDate(e.target.value)}
+                  className="h-9 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:w-40 tabular-nums"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Dynamic Table */}
+          <div className="overflow-x-auto border border-[#C5D1CC] rounded-md">
+            <datalist id="company-suggestions">
+              {companies.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+            <table className="w-full min-w-[860px] border-collapse text-sm">
+              <thead>
+                <tr className="bg-[#F2F8F6] text-[#0B3B2E] text-xs font-semibold">
+                  <th className="border-b border-r border-[#C5D1CC] px-2 py-2.5 text-center w-12">
+                    S.L
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left">
+                    Product Name
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-32">
+                    Barcode
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-40">
+                    {isMixed ? 'Stock Qty (পিস/বক্স)' : 'Stock Quantity'}
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-40">
+                    {isMixed ? 'Order Qty (পিস/বক্স)' : 'Order Quantity'}
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-44">
+                    Company Name
+                  </th>
+                  <th className="border-b border-[#C5D1CC] px-2 py-2.5 text-center w-12">
+                    Row
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#DCE3E0]">
+                {reqRows.map((row) => (
+                  <tr key={row.id} className="bg-white">
+                    <td className="border-r border-[#DCE3E0] px-2 py-2 text-center font-mono text-xs text-[#556A62] tabular-nums">
+                      {row.sl}
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <input
+                        type="text"
+                        value={row.productName}
+                        onChange={(e) => updateReqRow(row.id, 'productName', e.target.value)}
+                        placeholder="e.g. Napa Extra 500mg"
+                        className="w-full h-9 px-2 text-sm text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none"
+                      />
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <input
+                        type="text"
+                        value={row.barcode}
+                        onChange={(e) => updateReqRow(row.id, 'barcode', e.target.value)}
+                        placeholder="Scan / type"
+                        className="w-full h-9 px-2 text-xs font-mono text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
+                      />
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min="0"
+                          value={row.stockQty}
+                          onChange={(e) => updateReqRow(row.id, 'stockQty', e.target.value)}
+                          placeholder="0"
+                          className="w-full min-w-[54px] h-9 px-2 text-sm text-right text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
+                        />
+                        <select
+                          aria-label={`Stock unit for row ${row.sl}`}
+                          value={row.stockUnit || 'Pcs'}
+                          onChange={(e) =>
+                            updateReqRow(row.id, 'stockUnit', e.target.value as QuantityUnit)
+                          }
+                          className="h-9 px-1.5 text-xs font-medium bg-[#F6F8F7] border border-[#DCE3E0] rounded text-[#2C3E37] focus:border-[#0B6B53] outline-none shrink-0 cursor-pointer"
+                        >
+                          <option value="Pcs">{isMixed ? 'পিস' : 'Pcs'}</option>
+                          <option value="Box">{isMixed ? 'বক্স' : 'Box'}</option>
+                        </select>
+                      </div>
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min="1"
+                          value={row.orderQty}
+                          onChange={(e) => updateReqRow(row.id, 'orderQty', e.target.value)}
+                          placeholder="0"
+                          className="w-full min-w-[54px] h-9 px-2 text-sm font-semibold text-right text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
+                        />
+                        <select
+                          aria-label={`Order unit for row ${row.sl}`}
+                          value={row.orderUnit || 'Pcs'}
+                          onChange={(e) =>
+                            updateReqRow(row.id, 'orderUnit', e.target.value as QuantityUnit)
+                          }
+                          className="h-9 px-1.5 text-xs font-medium bg-[#F6F8F7] border border-[#DCE3E0] rounded text-[#2C3E37] focus:border-[#0B6B53] outline-none shrink-0 cursor-pointer"
+                        >
+                          <option value="Pcs">{isMixed ? 'পিস' : 'Pcs'}</option>
+                          <option value="Box">{isMixed ? 'বক্স' : 'Box'}</option>
+                        </select>
+                      </div>
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <input
+                        type="text"
+                        list="company-suggestions"
+                        value={row.companyName}
+                        onChange={(e) => updateReqRow(row.id, 'companyName', e.target.value)}
+                        placeholder="Select / type company"
+                        className="w-full h-9 px-2 text-sm text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none"
+                      />
+                    </td>
+                    <td className="p-1 text-center">
+                      <button
+                        type="button"
+                        onClick={() => removeReqRow(row.id)}
+                        disabled={reqRows.length <= 1}
+                        title="Remove row (-)"
+                        aria-label={`Remove row ${row.sl}`}
+                        className="h-8 w-8 inline-flex items-center justify-center text-[#556A62] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#556A62] cursor-pointer"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={addReqRow}
+              className="h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Add Row (+)
+            </button>
+            <p className="text-xs text-[#556A62] tabular-nums">
+              {reqRows.filter((r) => r.productName.trim()).length} filled · Total order qty:{' '}
+              <strong className="text-[#0F1D18]">
+                {(() => {
+                  const pcs = reqRows.reduce(
+                    (s, r) => s + ((r.orderUnit || 'Pcs') === 'Pcs' ? Number(r.orderQty) || 0 : 0),
+                    0
+                  );
+                  const box = reqRows.reduce(
+                    (s, r) => s + (r.orderUnit === 'Box' ? Number(r.orderQty) || 0 : 0),
+                    0
+                  );
+                  const parts: string[] = [];
+                  if (pcs > 0) parts.push(`${pcs} Pcs`);
+                  if (box > 0) parts.push(`${box} Box`);
+                  return parts.length > 0 ? parts.join(', ') : '0';
+                })()}
+              </strong>
+            </p>
+          </div>
+
+          {reqError && (
+            <p
+              role="alert"
+              className="mt-4 text-xs font-medium text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-md px-3 py-2.5"
+            >
+              {reqError}
+            </p>
+          )}
+
+          <div className="mt-6 pt-5 border-t border-[#E9EFEC] flex flex-wrap items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={resetReqForm}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] hover:bg-[#F6F8F7] rounded-md cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Form
+            </button>
+            <button
+              type="submit"
+              className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md transition-colors cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {isMixed ? 'Submit for Approval (পাঠান)' : 'Submit for Approval'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* EXPIRED MEDICINE / STOCK OUT FORM */}
+      {activeTab === 'expired' && (
+        <form
+          onSubmit={handleSubmitExpired}
+          className="bg-white border border-[#DCE3E0] rounded-lg p-5 sm:p-8 max-w-[1000px] mx-auto"
+        >
+          <FormHeader compact />
+
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+            <div>
+              <h2 className="text-xl font-bold text-[#0F1D18] underline underline-offset-4 decoration-[#0B6B53]/50">
+                Expired Medicine List
+              </h2>
+              <p className="text-xs text-[#556A62] mt-1">
+                {isMixed
+                  ? 'কোম্পানি নির্বাচন করে মেয়াদোত্তীর্ণ বা স্টক আউট ওষুধের তালিকা অনুমোদনের জন্য পাঠান।'
+                  : 'Select the pharmaceutical company and list stock-out or expired medicines.'}
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <div>
+                <label className="block text-xs text-[#556A62] mb-1">Staff Name</label>
+                <input
+                  type="text"
+                  value={currentUser.fullName}
+                  readOnly
+                  className="h-9 px-3 text-sm font-semibold bg-[#F6F8F7] border border-[#DCE3E0] rounded-md text-[#0F1D18] w-full sm:w-44"
+                />
+              </div>
+              <div>
+                <label htmlFor="exp-date" className="block text-xs text-[#556A62] mb-1">
+                  Date
+                </label>
+                <input
+                  id="exp-date"
+                  type="date"
+                  value={expDate}
+                  onChange={(e) => setExpDate(e.target.value)}
+                  className="h-9 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:w-40 tabular-nums"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Select Company Name */}
+          <div className="mb-6 p-4 bg-[#F9FBFA] border border-[#DCE3E0] rounded-md">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <div className="flex-1">
+                <label
+                  htmlFor="exp-company-select"
+                  className="block text-xs font-semibold text-[#2C3E37] mb-1.5"
+                >
+                  Select Company Name (কোম্পানির নাম নির্বাচন করুন)
+                </label>
+                {!showCustomCompany ? (
+                  <select
+                    id="exp-company-select"
+                    value={expCompany}
+                    onChange={(e) => setExpCompany(e.target.value)}
+                    className="w-full h-10 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none"
+                  >
+                    <option value="">-- Select Company --</option>
+                    {companies.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="exp-company-select"
+                      type="text"
+                      value={customCompany}
+                      onChange={(e) => setCustomCompany(e.target.value)}
+                      placeholder="Enter new company name"
+                      className="flex-1 h-10 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCustomCompany}
+                      className="h-10 px-4 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md cursor-pointer whitespace-nowrap"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCustomCompany((prev) => !prev)}
+                className="h-10 px-3.5 text-xs font-medium text-[#0B3B2E] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {showCustomCompany ? 'Choose from list' : '+ Add Custom Company'}
+              </button>
+            </div>
+          </div>
+
+          {/* Dynamic Table */}
+          <div className="overflow-x-auto border border-[#C5D1CC] rounded-md">
+            <table className="w-full min-w-[780px] border-collapse text-sm">
+              <thead>
+                <tr className="bg-[#F2F8F6] text-[#0B3B2E] text-xs font-semibold">
+                  <th className="border-b border-r border-[#C5D1CC] px-2 py-2.5 text-center w-12">
+                    SL
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left">
+                    Product Name
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-36">
+                    Barcode
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-right w-20">
+                    Qty
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left w-72">
+                    {isMixed ? 'Comment (Expired / Damage)' : 'Comment'}
+                  </th>
+                  <th className="border-b border-[#C5D1CC] px-2 py-2.5 text-center w-12">
+                    Row
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#DCE3E0]">
+                {expRows.map((row) => (
+                  <tr key={row.id} className="bg-white">
+                    <td className="border-r border-[#DCE3E0] px-2 py-2 text-center font-mono text-xs text-[#556A62] tabular-nums">
+                      {row.sl}
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <input
+                        type="text"
+                        value={row.productName}
+                        onChange={(e) => updateExpRow(row.id, 'productName', e.target.value)}
+                        placeholder="e.g. Alatrol 10mg Tablet"
+                        className="w-full h-9 px-2 text-sm text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none"
+                      />
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <input
+                        type="text"
+                        value={row.barcode}
+                        onChange={(e) => updateExpRow(row.id, 'barcode', e.target.value)}
+                        placeholder="Scan / type"
+                        className="w-full h-9 px-2 text-xs font-mono text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
+                      />
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <input
+                        type="number"
+                        min="1"
+                        value={row.qty}
+                        onChange={(e) => updateExpRow(row.id, 'qty', e.target.value)}
+                        placeholder="0"
+                        className="w-full h-9 px-2 text-sm font-semibold text-right text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
+                      />
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-1.5">
+                        <select
+                          aria-label={`Comment type for row ${row.sl}`}
+                          value={row.commentType || ''}
+                          onChange={(e) =>
+                            updateExpCommentType(row.id, e.target.value as ExpiredCommentType)
+                          }
+                          className="h-9 px-2 text-xs font-medium bg-white border border-[#DCE3E0] rounded text-[#0F1D18] focus:border-[#0B6B53] outline-none cursor-pointer sm:w-28 shrink-0"
+                        >
+                          <option value="">{isMixed ? 'নির্বাচন করুন...' : 'Select...'}</option>
+                          <option value="expired">Expired</option>
+                          <option value="damage">Damage</option>
+                        </select>
+                        {row.commentType === 'expired' && (
+                          <input
+                            type="date"
+                            aria-label={`Expiry date for row ${row.sl}`}
+                            value={row.expiryDate || ''}
+                            onChange={(e) => updateExpExpiryDate(row.id, e.target.value)}
+                            className="h-9 px-2 text-xs bg-white border border-[#C5D1CC] rounded text-[#0F1D18] focus:border-[#0B6B53] outline-none tabular-nums flex-1 min-w-[128px]"
+                          />
+                        )}
+                      </div>
+                    </td>
+                    <td className="p-1 text-center">
+                      <button
+                        type="button"
+                        onClick={() => removeExpRow(row.id)}
+                        disabled={expRows.length <= 1}
+                        title="Remove row (-)"
+                        aria-label={`Remove row ${row.sl}`}
+                        className="h-8 w-8 inline-flex items-center justify-center text-[#556A62] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#556A62] cursor-pointer"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={addExpRow}
+              className="h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Add Row (+)
+            </button>
+            <p className="text-xs text-[#556A62] tabular-nums">
+              {expRows.filter((r) => r.productName.trim()).length} filled · Total qty:{' '}
+              <strong className="text-[#0F1D18]">
+                {expRows.reduce((s, r) => s + (Number(r.qty) || 0), 0)}
+              </strong>
+            </p>
+          </div>
+
+          {expError && (
+            <p
+              role="alert"
+              className="mt-4 text-xs font-medium text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-md px-3 py-2.5"
+            >
+              {expError}
+            </p>
+          )}
+
+          <div className="mt-6 pt-5 border-t border-[#E9EFEC] flex flex-wrap items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={resetExpForm}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] hover:bg-[#F6F8F7] rounded-md cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Form
+            </button>
+            <button
+              type="submit"
+              className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md transition-colors cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {isMixed ? 'Submit for Approval (পাঠান)' : 'Submit for Approval'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* APPROVED & SUBMISSIONS LIST */}
+      {activeTab === 'approved' && (
+        <div className="space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 p-1 bg-[#E9EFEC] rounded-md">
+                {(['approved', 'pending', 'rejected', 'all'] as const).map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => setHistoryFilter(status)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                      historyFilter === status
+                        ? 'bg-white text-[#0F1D18] shadow-xs'
+                        : 'text-[#556A62] hover:text-[#0F1D18]'
+                    }`}
+                  >
+                    {status === 'approved' && isMixed ? 'Approved (অ্যাপ্রুভড)' : status}
+                  </button>
+                ))}
+              </div>
+              <select
+                value={historyType}
+                onChange={(e) => setHistoryType(e.target.value as 'all' | 'requisition' | 'expired')}
+                aria-label="Filter by form type"
+                className="h-9 px-3 text-xs font-medium bg-white border border-[#DCE3E0] rounded-md text-[#2C3E37] outline-none"
+              >
+                <option value="all">All Form Types</option>
+                <option value="requisition">Requisition From</option>
+                <option value="expired">Expired Medicine List</option>
+              </select>
+            </div>
+            <div className="relative w-full lg:w-64">
+              <Search className="w-4 h-4 text-[#788C84] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Search ref, company, product..."
+                className="w-full h-9 pl-9 pr-3 text-xs bg-white border border-[#DCE3E0] rounded-md focus:border-[#0B6B53] outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#DCE3E0] rounded-lg overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#DCE3E0] bg-[#F9FBFA] text-xs font-semibold text-[#556A62]">
+                    <th className="px-4 py-3">Ref No</th>
+                    <th className="px-4 py-3">Form Type</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3 text-right">Items</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Approved By</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E9EFEC]">
+                  {filteredHistory.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-12 text-center text-sm text-[#556A62]">
+                        No forms found in this view.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredHistory.map((req) => (
+                      <tr key={req.id} className="hover:bg-[#F9FBFA] transition-colors">
+                        <td className="px-4 py-3 font-mono text-xs font-medium text-[#0F1D18] tabular-nums">
+                          {req.refNo}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="font-medium text-[#0F1D18]">
+                            {req.type === 'requisition'
+                              ? 'Requisition From'
+                              : 'Expired Medicine List'}
+                          </span>
+                          {req.type === 'expired' && (
+                            <span className="block text-xs text-[#556A62]">{req.companyName}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums">
+                          {formatDisplayDate(req.date)}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums text-[#2C3E37]">
+                          {req.items.length}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`text-xs font-semibold ${
+                              req.status === 'approved'
+                                ? 'text-[#15803D]'
+                                : req.status === 'rejected'
+                                  ? 'text-[#B91C1C]'
+                                  : 'text-[#B45309]'
+                            }`}
+                          >
+                            {req.status === 'approved'
+                              ? 'Approved'
+                              : req.status === 'rejected'
+                                ? 'Rejected'
+                                : 'Pending'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#2C3E37]">
+                          {req.approvedByName || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onPreviewRequest(req)}
+                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0F1D18] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onPrintRequest(req)}
+                              title="Print Form"
+                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#2C3E37] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              Print
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

@@ -1,0 +1,400 @@
+import { useMemo, useState } from 'react';
+import {
+  Inbox,
+  Archive,
+  Search,
+  Eye,
+  Printer,
+  Check,
+} from 'lucide-react';
+import { MedicineRequest, UiLanguage, User } from '../types';
+import { formatDisplayDate, formatTimestamp } from '../utils/storage';
+import { AppShell, NavItem } from './AppShell';
+
+type ManagerTab = 'inbox' | 'archive';
+
+interface ManagerPanelProps {
+  currentUser: User;
+  requests: MedicineRequest[];
+  language: UiLanguage;
+  onToggleLanguage: () => void;
+  onLogout: () => void;
+  onPreviewRequest: (req: MedicineRequest, canReview: boolean) => void;
+  onPrintRequest: (req: MedicineRequest) => void;
+  onApproveRequest: (requestId: string) => void;
+}
+
+export function ManagerPanel({
+  currentUser,
+  requests,
+  language,
+  onToggleLanguage,
+  onLogout,
+  onPreviewRequest,
+  onPrintRequest,
+  onApproveRequest,
+}: ManagerPanelProps) {
+  const isMixed = language === 'mixed';
+  const [activeTab, setActiveTab] = useState<ManagerTab>('inbox');
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'requisition' | 'expired'>('all');
+  const [archiveStatus, setArchiveStatus] = useState<'approved' | 'rejected'>('approved');
+
+  const pendingRequests = useMemo(
+    () => requests.filter((r) => r.status === 'pending'),
+    [requests]
+  );
+
+  const approvedRequests = useMemo(
+    () => requests.filter((r) => r.status === 'approved'),
+    [requests]
+  );
+
+  const rejectedRequests = useMemo(
+    () => requests.filter((r) => r.status === 'rejected'),
+    [requests]
+  );
+
+  const filteredInbox = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return pendingRequests.filter((r) => {
+      if (typeFilter !== 'all' && r.type !== typeFilter) return false;
+      if (!q) return true;
+      return (
+        r.refNo.toLowerCase().includes(q) ||
+        r.staffName.toLowerCase().includes(q) ||
+        (r.type === 'expired' && r.companyName.toLowerCase().includes(q)) ||
+        r.items.some((item) => item.productName.toLowerCase().includes(q))
+      );
+    });
+  }, [pendingRequests, search, typeFilter]);
+
+  const filteredArchive = useMemo(() => {
+    const source = archiveStatus === 'approved' ? approvedRequests : rejectedRequests;
+    const q = search.trim().toLowerCase();
+    return source.filter((r) => {
+      if (typeFilter !== 'all' && r.type !== typeFilter) return false;
+      if (!q) return true;
+      return (
+        r.refNo.toLowerCase().includes(q) ||
+        r.staffName.toLowerCase().includes(q) ||
+        (r.type === 'expired' && r.companyName.toLowerCase().includes(q)) ||
+        r.items.some((item) => item.productName.toLowerCase().includes(q))
+      );
+    });
+  }, [approvedRequests, rejectedRequests, archiveStatus, search, typeFilter]);
+
+  const navItems: NavItem[] = [
+    {
+      id: 'inbox',
+      label: isMixed ? 'Inbox (পেন্ডিং)' : 'Inbox',
+      icon: <Inbox className="w-4 h-4" />,
+      count: pendingRequests.length,
+    },
+    {
+      id: 'archive',
+      label: isMixed ? 'Approved Archive (অ্যাপ্রুভড)' : 'Approved Archive',
+      icon: <Archive className="w-4 h-4" />,
+      count: approvedRequests.length,
+    },
+  ];
+
+  return (
+    <AppShell
+      currentUser={currentUser}
+      language={language}
+      onToggleLanguage={onToggleLanguage}
+      onLogout={onLogout}
+      navItems={navItems}
+      activeTab={activeTab}
+      onSelectTab={(id) => {
+        setActiveTab(id as ManagerTab);
+        setSearch('');
+      }}
+      pageTitle={
+        activeTab === 'inbox'
+          ? isMixed
+            ? 'Manager Inbox — Pending Requests (অপেক্ষমাণ আবেদন)'
+            : 'Manager Inbox — Pending Requests'
+          : isMixed
+            ? 'Approved Archive (অ্যাপ্রুভড আর্কাইভ)'
+            : 'Approved Archive'
+      }
+    >
+      <div className="space-y-6">
+        {/* Summary Row + Signature Stamp Preview */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white border border-[#DCE3E0] rounded-lg px-5 py-4">
+            <p className="text-xs font-medium text-[#556A62]">Pending Inbox</p>
+            <p className="text-2xl font-bold text-[#B45309] mt-1 tabular-nums">
+              {pendingRequests.length}
+            </p>
+          </div>
+          <div className="bg-white border border-[#DCE3E0] rounded-lg px-5 py-4">
+            <p className="text-xs font-medium text-[#556A62]">Approved Archive</p>
+            <p className="text-2xl font-bold text-[#15803D] mt-1 tabular-nums">
+              {approvedRequests.length}
+            </p>
+          </div>
+          <div className="bg-white border border-[#DCE3E0] rounded-lg px-5 py-4">
+            <p className="text-xs font-medium text-[#556A62]">Rejected Forms</p>
+            <p className="text-2xl font-bold text-[#556A62] mt-1 tabular-nums">
+              {rejectedRequests.length}
+            </p>
+          </div>
+          <div className="bg-white border border-[#DCE3E0] rounded-lg px-5 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-[#556A62]">Your Signature Stamp</p>
+              <p className="text-xs font-semibold text-[#0F1D18] truncate mt-0.5">
+                {currentUser.fullName}
+              </p>
+            </div>
+            <div className="h-10 w-24 border border-[#DCE3E0] rounded bg-[#F9FBFA] flex items-center justify-center p-1 shrink-0">
+              {currentUser.signatureDataUrl ? (
+                <img
+                  src={currentUser.signatureDataUrl}
+                  alt="Your uploaded signature"
+                  referrerPolicy="no-referrer"
+                  className="max-h-full max-w-full object-contain"
+                />
+              ) : (
+                <span className="text-[10px] text-[#788C84]">None</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Toolbar */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab === 'archive' && (
+              <div className="inline-flex items-center gap-1 p-1 bg-[#E9EFEC] rounded-md">
+                <button
+                  type="button"
+                  onClick={() => setArchiveStatus('approved')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                    archiveStatus === 'approved'
+                      ? 'bg-white text-[#0F1D18] shadow-xs'
+                      : 'text-[#556A62] hover:text-[#0F1D18]'
+                  }`}
+                >
+                  Approved ({approvedRequests.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArchiveStatus('rejected')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                    archiveStatus === 'rejected'
+                      ? 'bg-white text-[#0F1D18] shadow-xs'
+                      : 'text-[#556A62] hover:text-[#0F1D18]'
+                  }`}
+                >
+                  Rejected ({rejectedRequests.length})
+                </button>
+              </div>
+            )}
+
+            <div className="inline-flex items-center gap-1 p-1 bg-[#E9EFEC] rounded-md">
+              {(['all', 'requisition', 'expired'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTypeFilter(t)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                    typeFilter === t
+                      ? 'bg-white text-[#0F1D18] shadow-xs'
+                      : 'text-[#556A62] hover:text-[#0F1D18]'
+                  }`}
+                >
+                  {t === 'all' ? 'All Types' : t === 'requisition' ? 'Requisitions' : 'Expired List'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="relative w-full lg:w-72">
+            <Search className="w-4 h-4 text-[#788C84] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search ref, staff, company, product..."
+              className="w-full h-10 pl-9 pr-3 text-sm bg-white border border-[#DCE3E0] rounded-md focus:border-[#0B6B53] outline-none"
+            />
+          </div>
+        </div>
+
+        {/* INBOX TABLE */}
+        {activeTab === 'inbox' && (
+          <div className="bg-white border border-[#DCE3E0] rounded-lg overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#DCE3E0] bg-[#F9FBFA] text-xs font-semibold text-[#556A62]">
+                    <th className="px-4 py-3">Ref No</th>
+                    <th className="px-4 py-3">Form Type</th>
+                    <th className="px-4 py-3">Submitted By</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3 text-right">Items</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E9EFEC]">
+                  {filteredInbox.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-14 text-center text-sm text-[#556A62]">
+                        Inbox is clear. There are no pending requests waiting for review.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredInbox.map((req) => (
+                      <tr key={req.id} className="hover:bg-[#F9FBFA] transition-colors">
+                        <td className="px-4 py-3 font-mono text-xs font-medium text-[#0F1D18] tabular-nums">
+                          {req.refNo}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="font-semibold text-[#0F1D18]">
+                            {req.type === 'requisition'
+                              ? 'Requisition From'
+                              : 'Expired Medicine List'}
+                          </span>
+                          {req.type === 'expired' && (
+                            <span className="block text-xs text-[#556A62]">{req.companyName}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="text-[#0F1D18] font-medium">{req.staffName}</span>
+                          <span className="block text-xs text-[#788C84] tabular-nums">
+                            {formatTimestamp(req.submittedAt)}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums">
+                          {formatDisplayDate(req.date)}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums text-[#2C3E37] font-medium">
+                          {req.items.length}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onPreviewRequest(req, true)}
+                              className="h-8 px-3 inline-flex items-center gap-1 text-xs font-semibold text-[#0F1D18] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onApproveRequest(req.id)}
+                              className="h-8 px-3 inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Approve
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ARCHIVE TABLE */}
+        {activeTab === 'archive' && (
+          <div className="bg-white border border-[#DCE3E0] rounded-lg overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#DCE3E0] bg-[#F9FBFA] text-xs font-semibold text-[#556A62]">
+                    <th className="px-4 py-3">Ref No</th>
+                    <th className="px-4 py-3">Form Type</th>
+                    <th className="px-4 py-3">Staff</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">
+                      {archiveStatus === 'approved' ? 'Signed & Approved' : 'Reviewed / Reason'}
+                    </th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E9EFEC]">
+                  {filteredArchive.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-14 text-center text-sm text-[#556A62]">
+                        No {archiveStatus} forms match your filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredArchive.map((req) => (
+                      <tr key={req.id} className="hover:bg-[#F9FBFA] transition-colors">
+                        <td className="px-4 py-3 font-mono text-xs font-medium text-[#0F1D18] tabular-nums">
+                          {req.refNo}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="font-semibold text-[#0F1D18]">
+                            {req.type === 'requisition'
+                              ? 'Requisition From'
+                              : 'Expired Medicine List'}
+                          </span>
+                          {req.type === 'expired' && (
+                            <span className="block text-xs text-[#556A62]">{req.companyName}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-[#2C3E37]">{req.staffName}</td>
+                        <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums">
+                          {formatDisplayDate(req.date)}
+                        </td>
+                        <td className="px-4 py-3">
+                          {req.status === 'approved' ? (
+                            <div>
+                              <span className="text-xs font-semibold text-[#15803D]">
+                                {req.approvedByName || currentUser.fullName}
+                              </span>
+                              <span className="block text-[11px] text-[#788C84] tabular-nums">
+                                {formatTimestamp(req.reviewedAt)}
+                              </span>
+                            </div>
+                          ) : (
+                            <div>
+                              <span className="text-xs font-semibold text-[#B91C1C]">Rejected</span>
+                              <span className="block text-xs text-[#556A62]">
+                                {req.rejectionReason || 'No reason provided'}
+                              </span>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onPreviewRequest(req, false)}
+                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0F1D18] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onPrintRequest(req)}
+                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              Print
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}

@@ -1,0 +1,90 @@
+export type UserRole = 'admin' | 'employee' | 'manager';
+
+export type RequestType = 'requisition' | 'expired';
+
+export type RequestStatus = 'pending' | 'approved' | 'rejected';
+
+export type UiLanguage = 'mixed' | 'en';
+
+export interface User {
+  id: string;
+  role: UserRole;
+  fullName: string;
+  mobile: string; // Also used as login ID (Admin uses 'admin' or mobile)
+  password: string;
+  signatureDataUrl?: string; // base64 PNG/JPG data URL
+  isActive: boolean;
+  createdAt: string;
+}
+
+export type QuantityUnit = 'Pcs' | 'Box';
+
+export interface RequisitionRow {
+  id: string;
+  sl: number;
+  productName: string;
+  barcode: string;
+  stockQty: string;
+  stockUnit?: QuantityUnit;
+  orderQty: string;
+  orderUnit?: QuantityUnit;
+  companyName: string;
+}
+
+export type ExpiredCommentType = 'expired' | 'damage' | '';
+
+export interface ExpiredRow {
+  id: string;
+  sl: number;
+  productName: string;
+  barcode: string;
+  qty: string;
+  commentType?: ExpiredCommentType;
+  expiryDate?: string; // YYYY-MM-DD when commentType === 'expired'
+  comment: string;
+}
+
+export interface RequisitionRequest {
+  id: string;
+  refNo: string;
+  type: 'requisition';
+  status: RequestStatus;
+  staffId: string;
+  staffName: string;
+  staffSignature?: string;
+  date: string; // YYYY-MM-DD
+  submittedAt: string; // ISO string
+  items: RequisitionRow[];
+  approvedById?: string;
+  approvedByName?: string;
+  approvedBySignature?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+}
+
+export interface ExpiredRequest {
+  id: string;
+  refNo: string;
+  type: 'expired';
+  status: RequestStatus;
+  staffId: string;
+  staffName: string;
+  staffSignature?: string;
+  companyName: string;
+  date: string; // YYYY-MM-DD
+  submittedAt: string; // ISO string
+  items: ExpiredRow[];
+  approvedById?: string;
+  approvedByName?: string;
+  approvedBySignature?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+}
+
+export type MedicineRequest = RequisitionRequest | ExpiredRequest;
+
+export interface ToastMessage {
+  id: string;
+  kind: 'success' | 'error' | 'info';
+  message: string;
+}

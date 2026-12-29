@@ -1,0 +1,6 @@
+{
+  "name": "Medicine Home",
+  "description": "Pharmacy requisition, stock-out/expired medicine request, and manager approval workflow for Medicine Home, Shibchar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

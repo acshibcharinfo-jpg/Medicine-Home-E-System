@@ -1,0 +1,482 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { MedicineRequest, ToastMessage, UiLanguage, User } from './types';
+import {
+  DEFAULT_COMPANIES,
+  generateId,
+  isDefaultCompany,
+  loadCompanies,
+  loadLanguage,
+  loadRequests,
+  loadSessionUserId,
+  loadUsers,
+  resetAllSystemData,
+  saveCompanies,
+  saveLanguage,
+  saveRequests,
+  saveSessionUserId,
+  saveUsers,
+} from './utils/storage';
+import { isSupabaseConfigured } from './lib/supabase';
+import {
+  addCompanyInSupabase,
+  deleteCompanyInSupabase,
+  deleteUserInSupabase,
+  fetchAllFromSupabase,
+  insertRequestInSupabase,
+  resetSystemInSupabase,
+  restoreDefaultCompaniesInSupabase,
+  updateRequestStatusInSupabase,
+  upsertUserInSupabase,
+} from './services/supabaseService';
+import { LoginView } from './components/LoginView';
+import { AdminPanel } from './components/AdminPanel';
+import { EmployeePanel } from './components/EmployeePanel';
+import { ManagerPanel } from './components/ManagerPanel';
+import { FormPreviewModal } from './components/FormPreviewModal';
+import { PrintableFormDocument } from './components/PrintableFormDocument';
+
+interface PreviewState {
+  request: MedicineRequest;
+  canReview: boolean;
+}
+
+export default function App() {
+  const [users, setUsers] = useState<User[]>(() => loadUsers());
+  const [requests, setRequests] = useState<MedicineRequest[]>(() => loadRequests());
+  const [companies, setCompanies] = useState<string[]>(() => loadCompanies());
+  const [sessionUserId, setSessionUserId] = useState<string | null>(() => loadSessionUserId());
+  const [language, setLanguage] = useState<UiLanguage>(() => loadLanguage());
+
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [printTarget, setPrintTarget] = useState<MedicineRequest | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const printTimerRef = useRef<number | null>(null);
+
+  const currentUser = useMemo(() => {
+    if (!sessionUserId) return null;
+    const found = users.find((u) => u.id === sessionUserId);
+    if (!found || !found.isActive) return null;
+    return found;
+  }, [users, sessionUserId]);
+
+  useEffect(() => {
+    saveUsers(users);
+  }, [users]);
+
+  useEffect(() => {
+    saveRequests(requests);
+  }, [requests]);
+
+  useEffect(() => {
+    saveCompanies(companies);
+  }, [companies]);
+
+  useEffect(() => {
+    saveLanguage(language);
+  }, [language]);
+
+  useEffect(() => {
+    return () => {
+      if (printTimerRef.current !== null) {
+        window.clearTimeout(printTimerRef.current);
+      }
+    };
+  }, []);
+
+  const notify = useCallback((kind: ToastMessage['kind'], message: string) => {
+    const id = generateId('toast');
+    setToasts((prev) => [...prev.slice(-2), { id, kind, message }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
+
+  // Load latest data from Supabase on startup when configured
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let cancelled = false;
+    (async () => {
+      const res = await fetchAllFromSupabase();
+      if (cancelled) return;
+      if (!res.ok || !res.data) {
+        notify(
+          'error',
+          `Supabase sync failed: ${res.error || 'Run supabase_schema.sql in SQL Editor.'}`
+        );
+        return;
+      }
+      if (res.data.users.length > 0) setUsers(res.data.users);
+      if (res.data.companies.length > 0) setCompanies(res.data.companies);
+      setRequests(res.data.requests);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [notify]);
+
+  const handleDismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const handleLogin = useCallback(
+    (user: User) => {
+      setSessionUserId(user.id);
+      saveSessionUserId(user.id);
+      notify('success', `Welcome back, ${user.fullName}.`);
+    },
+    [notify]
+  );
+
+  const handleLogout = useCallback(() => {
+    setSessionUserId(null);
+    saveSessionUserId(null);
+    setPreview(null);
+  }, []);
+
+  const handleToggleLanguage = useCallback(() => {
+    setLanguage((prev) => (prev === 'mixed' ? 'en' : 'mixed'));
+  }, []);
+
+  // Admin user management
+  const handleCreateUser = useCallback(
+    (newUser: User) => {
+      setUsers((prev) => [newUser, ...prev]);
+      if (isSupabaseConfigured) {
+        void upsertUserInSupabase(newUser).then((res) => {
+          if (!res.ok) notify('error', `Failed to save user to Supabase: ${res.error}`);
+        });
+      }
+    },
+    [notify]
+  );
+
+  const handleUpdateUser = useCallback(
+    (updated: User) => {
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      if (updated.id === sessionUserId && !updated.isActive) {
+        setSessionUserId(null);
+        saveSessionUserId(null);
+      }
+      if (isSupabaseConfigured) {
+        void upsertUserInSupabase(updated).then((res) => {
+          if (!res.ok) notify('error', `Failed to update user in Supabase: ${res.error}`);
+        });
+      }
+    },
+    [sessionUserId, notify]
+  );
+
+  const handleDeleteUser = useCallback(
+    (userId: string) => {
+      setUsers((prev) => prev.filter((u) => u.id !== userId));
+      if (userId === sessionUserId) {
+        setSessionUserId(null);
+        saveSessionUserId(null);
+      }
+      if (isSupabaseConfigured) {
+        void deleteUserInSupabase(userId).then((res) => {
+          if (!res.ok) notify('error', `Failed to delete user in Supabase: ${res.error}`);
+        });
+      }
+    },
+    [sessionUserId, notify]
+  );
+
+  // Company list management (shared between Admin Panel and Employee forms)
+  const handleAddCompany = useCallback(
+    (companyName: string): boolean => {
+      const clean = companyName.trim();
+      if (!clean) return false;
+      const exists = companies.some((c) => c.toLowerCase() === clean.toLowerCase());
+      if (exists) return false;
+      setCompanies((prev) => {
+        if (prev.some((c) => c.toLowerCase() === clean.toLowerCase())) return prev;
+        return [...prev, clean].sort((a, b) => a.localeCompare(b));
+      });
+      if (isSupabaseConfigured) {
+        void addCompanyInSupabase(clean, isDefaultCompany(clean)).then((res) => {
+          if (!res.ok) notify('error', `Failed to add company in Supabase: ${res.error}`);
+        });
+      }
+      return true;
+    },
+    [companies, notify]
+  );
+
+  const handleDeleteCompany = useCallback(
+    (companyName: string) => {
+      setCompanies((prev) => prev.filter((c) => c !== companyName));
+      if (isSupabaseConfigured) {
+        void deleteCompanyInSupabase(companyName).then((res) => {
+          if (!res.ok) notify('error', `Failed to delete company in Supabase: ${res.error}`);
+        });
+      }
+    },
+    [notify]
+  );
+
+  const handleRestoreDefaultCompanies = useCallback(() => {
+    setCompanies((prev) => {
+      const next = [...prev];
+      DEFAULT_COMPANIES.forEach((dc) => {
+        if (!next.some((c) => c.toLowerCase() === dc.toLowerCase())) {
+          next.push(dc);
+        }
+      });
+      return next.sort((a, b) => a.localeCompare(b));
+    });
+    if (isSupabaseConfigured) {
+      void restoreDefaultCompaniesInSupabase(DEFAULT_COMPANIES).then((res) => {
+        if (!res.ok) notify('error', `Failed to restore companies in Supabase: ${res.error}`);
+      });
+    }
+  }, [notify]);
+
+  const handleResetSystem = useCallback(() => {
+    const fresh = resetAllSystemData();
+    setUsers(fresh.users);
+    setRequests(fresh.requests);
+    setCompanies(fresh.companies);
+    setPreview(null);
+    setPrintTarget(null);
+    if (isSupabaseConfigured) {
+      void resetSystemInSupabase(fresh.users, fresh.companies).then((res) => {
+        if (!res.ok) {
+          notify('error', `Supabase reset failed: ${res.error}`);
+        } else {
+          notify('success', 'System reset complete in Supabase.');
+        }
+      });
+    } else {
+      notify('success', 'System reset complete. All forms cleared and defaults restored.');
+    }
+  }, [notify]);
+
+  // Request workflow
+  const handleSubmitRequest = useCallback(
+    (req: MedicineRequest) => {
+      setRequests((prev) => [req, ...prev]);
+      if (isSupabaseConfigured) {
+        void insertRequestInSupabase(req).then((res) => {
+          if (!res.ok) notify('error', `Failed to submit request to Supabase: ${res.error}`);
+        });
+      }
+    },
+    [notify]
+  );
+
+  const handleApproveRequest = useCallback(
+    (requestId: string) => {
+      if (!currentUser || currentUser.role !== 'manager') return;
+      const target = requests.find((r) => r.id === requestId);
+      const reviewedAt = new Date().toISOString();
+      setRequests((prev) =>
+        prev.map((req) => {
+          if (req.id !== requestId) return req;
+          return {
+            ...req,
+            status: 'approved',
+            approvedById: currentUser.id,
+            approvedByName: currentUser.fullName,
+            approvedBySignature: currentUser.signatureDataUrl,
+            reviewedAt,
+            rejectionReason: undefined,
+          };
+        })
+      );
+      if (isSupabaseConfigured) {
+        void updateRequestStatusInSupabase(requestId, {
+          status: 'approved',
+          approvedById: currentUser.id,
+          approvedByName: currentUser.fullName,
+          approvedBySignature: currentUser.signatureDataUrl,
+          reviewedAt,
+        }).then((res) => {
+          if (!res.ok) notify('error', `Failed to save approval in Supabase: ${res.error}`);
+        });
+      }
+      if (target) {
+        notify('success', `Approved and signed ${target.refNo}.`);
+      }
+    },
+    [currentUser, requests, notify]
+  );
+
+  const handleRejectRequest = useCallback(
+    (requestId: string, reason: string) => {
+      if (!currentUser || currentUser.role !== 'manager') return;
+      const target = requests.find((r) => r.id === requestId);
+      const reviewedAt = new Date().toISOString();
+      const finalReason = reason || 'Rejected by Manager.';
+      setRequests((prev) =>
+        prev.map((req) => {
+          if (req.id !== requestId) return req;
+          return {
+            ...req,
+            status: 'rejected',
+            approvedById: currentUser.id,
+            approvedByName: currentUser.fullName,
+            reviewedAt,
+            rejectionReason: finalReason,
+          };
+        })
+      );
+      if (isSupabaseConfigured) {
+        void updateRequestStatusInSupabase(requestId, {
+          status: 'rejected',
+          approvedById: currentUser.id,
+          approvedByName: currentUser.fullName,
+          reviewedAt,
+          rejectionReason: finalReason,
+        }).then((res) => {
+          if (!res.ok) notify('error', `Failed to save rejection in Supabase: ${res.error}`);
+        });
+      }
+      if (target) {
+        notify('info', `Rejected request ${target.refNo}.`);
+      }
+    },
+    [currentUser, requests, notify]
+  );
+
+  const handlePrintRequest = useCallback((req: MedicineRequest) => {
+    setPrintTarget(req);
+    if (printTimerRef.current !== null) {
+      window.clearTimeout(printTimerRef.current);
+    }
+    printTimerRef.current = window.setTimeout(() => {
+      window.print();
+    }, 120);
+  }, []);
+
+  return (
+    <>
+      {/* Dedicated A4 Print Container — hidden on screen, sole content on print */}
+      <div className="print-only" aria-hidden="true">
+        {printTarget && (
+          <PrintableFormDocument
+            request={printTarget}
+            staffSignatureFallback={
+              users.find((u) => u.id === printTarget.staffId)?.signatureDataUrl
+            }
+          />
+        )}
+      </div>
+
+      {/* Main Screen Application */}
+      <div className="no-print">
+        {!currentUser ? (
+          <LoginView
+            users={users}
+            language={language}
+            onToggleLanguage={handleToggleLanguage}
+            onLogin={handleLogin}
+          />
+        ) : currentUser.role === 'admin' ? (
+          <AdminPanel
+            currentUser={currentUser}
+            users={users}
+            requests={requests}
+            companies={companies}
+            language={language}
+            onToggleLanguage={handleToggleLanguage}
+            onLogout={handleLogout}
+            onCreateUser={handleCreateUser}
+            onUpdateUser={handleUpdateUser}
+            onDeleteUser={handleDeleteUser}
+            onAddCompany={handleAddCompany}
+            onDeleteCompany={handleDeleteCompany}
+            onRestoreDefaultCompanies={handleRestoreDefaultCompanies}
+            onResetSystem={handleResetSystem}
+            onPreviewRequest={(request) => setPreview({ request, canReview: false })}
+            onPrintRequest={handlePrintRequest}
+            onNotify={notify}
+          />
+        ) : currentUser.role === 'employee' ? (
+          <EmployeePanel
+            currentUser={currentUser}
+            requests={requests}
+            companies={companies}
+            language={language}
+            onToggleLanguage={handleToggleLanguage}
+            onLogout={handleLogout}
+            onSubmitRequest={handleSubmitRequest}
+            onAddCompany={handleAddCompany}
+            onPreviewRequest={(request) => setPreview({ request, canReview: false })}
+            onPrintRequest={handlePrintRequest}
+            onNotify={notify}
+          />
+        ) : (
+          <ManagerPanel
+            currentUser={currentUser}
+            requests={requests}
+            language={language}
+            onToggleLanguage={handleToggleLanguage}
+            onLogout={handleLogout}
+            onPreviewRequest={(request, canReview) => setPreview({ request, canReview })}
+            onPrintRequest={handlePrintRequest}
+            onApproveRequest={handleApproveRequest}
+          />
+        )}
+      </div>
+
+      {/* Form Preview Modal */}
+      {preview && currentUser && (() => {
+        const activeReq =
+          requests.find((r) => r.id === preview.request.id) || preview.request;
+        const staffSig = users.find((u) => u.id === activeReq.staffId)?.signatureDataUrl;
+        return (
+          <FormPreviewModal
+            request={activeReq}
+            currentUser={currentUser}
+            staffSignatureFallback={staffSig}
+            canReview={preview.canReview}
+            onClose={() => setPreview(null)}
+            onPrint={handlePrintRequest}
+            onApprove={handleApproveRequest}
+            onReject={handleRejectRequest}
+          />
+        );
+      })()}
+
+      {/* Toast Notifications */}
+      {toasts.length > 0 && (
+        <div
+          className="no-print fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)]"
+          aria-live="polite"
+        >
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`flex items-start gap-2.5 px-4 py-3 rounded-md border text-sm bg-white shadow-md ${
+                toast.kind === 'success'
+                  ? 'border-[#86EFAC] text-[#14532D]'
+                  : toast.kind === 'error'
+                    ? 'border-[#FCA5A5] text-[#7F1D1D]'
+                    : 'border-[#DCE3E0] text-[#0F1D18]'
+              }`}
+            >
+              {toast.kind === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#15803D]" />
+              ) : toast.kind === 'error' ? (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#B91C1C]" />
+              ) : (
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#0B6B53]" />
+              )}
+              <span className="flex-1 text-xs sm:text-sm font-medium">{toast.message}</span>
+              <button
+                type="button"
+                onClick={() => handleDismissToast(toast.id)}
+                aria-label="Dismiss notification"
+                className="text-[#788C84] hover:text-[#0F1D18] shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
