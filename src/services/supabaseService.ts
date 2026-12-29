@@ -126,11 +126,12 @@ function mapDbRequest(row: DbRequestRow): MedicineRequest {
 }
 
 function mapRequestToDb(req: MedicineRequest): DbRequestRow {
+  const dbStatus: DbRequestRow['status'] = req.status === 'draft' ? 'pending' : req.status;
   return {
     id: req.id,
     ref_no: req.refNo,
     type: req.type,
-    status: req.status,
+    status: dbStatus,
     staff_id: req.staffId,
     staff_name: req.staffName,
     staff_signature: sanitizeImageDataUrl(req.staffSignature) || null,
@@ -216,6 +217,9 @@ export async function restoreDefaultCompaniesInSupabase(
 
 export async function insertRequestInSupabase(req: MedicineRequest): Promise<ServiceResult> {
   if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+  if (req.status === 'draft') {
+    return { ok: false, error: 'Draft requests are stored locally and cannot be inserted.' };
+  }
   const { error } = await supabase.from('mh_requests').insert(mapRequestToDb(req));
   return error ? { ok: false, error: error.message } : { ok: true };
 }

@@ -6,12 +6,14 @@ import {
   generateId,
   isDefaultCompany,
   loadCompanies,
+  loadDrafts,
   loadLanguage,
   loadRequests,
   loadSessionUserId,
   loadUsers,
   resetAllSystemData,
   saveCompanies,
+  saveDrafts,
   saveLanguage,
   saveRequests,
   saveSessionUserId,
@@ -46,6 +48,7 @@ interface PreviewState {
 export default function App() {
   const [users, setUsers] = useState<User[]>(() => loadUsers());
   const [requests, setRequests] = useState<MedicineRequest[]>(() => loadRequests());
+  const [drafts, setDrafts] = useState<MedicineRequest[]>(() => loadDrafts());
   const [companies, setCompanies] = useState<string[]>(() => loadCompanies());
   const [sessionUserId, setSessionUserId] = useState<string | null>(() => loadSessionUserId());
   const [language, setLanguage] = useState<UiLanguage>(() => loadLanguage());
@@ -55,6 +58,7 @@ export default function App() {
   const [downloadTarget, setDownloadTarget] = useState<MedicineRequest | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const printTimerRef = useRef<number | null>(null);
+  const rejectTimersRef = useRef<Record<string, number>>({});
   const downloadRef = useRef<HTMLDivElement>(null);
 
   const currentUser = useMemo(() => {
@@ -73,6 +77,10 @@ export default function App() {
   }, [requests]);
 
   useEffect(() => {
+    saveDrafts(drafts);
+  }, [drafts]);
+
+  useEffect(() => {
     saveCompanies(companies);
   }, [companies]);
 
@@ -81,12 +89,34 @@ export default function App() {
   }, [language]);
 
   useEffect(() => {
+    const timers = rejectTimersRef.current;
     return () => {
       if (printTimerRef.current !== null) {
         window.clearTimeout(printTimerRef.current);
       }
+      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
     };
   }, []);
+
+  // Automatically remove any rejected requests after 0.5 seconds (500ms)
+  useEffect(() => {
+    const rejectedItems = requests.filter((r) => r.status === 'rejected');
+    if (rejectedItems.length === 0) return;
+
+    rejectedItems.forEach((item) => {
+      if (rejectTimersRef.current[item.id] !== undefined) return;
+      rejectTimersRef.current[item.id] = window.setTimeout(() => {
+        delete rejectTimersRef.current[item.id];
+        setRequests((prev) => prev.filter((r) => r.id !== item.id));
+        setPreview((prev) => (prev?.request.id === item.id ? null : prev));
+        setPrintTarget((prev) => (prev?.id === item.id ? null : prev));
+        setDownloadTarget((prev) => (prev?.id === item.id ? null : prev));
+        if (isSupabaseConfigured) {
+          void deleteRequestInSupabase(item.id);
+        }
+      }, 500);
+    });
+  }, [requests]);
 
   const notify = useCallback((kind: ToastMessage['kind'], message: string) => {
     const id = generateId('toast');
@@ -241,6 +271,7 @@ export default function App() {
     const fresh = resetAllSystemData();
     setUsers(fresh.users);
     setRequests(fresh.requests);
+    setDrafts([]);
     setCompanies(fresh.companies);
     setPreview(null);
     setPrintTarget(null);
@@ -269,6 +300,25 @@ export default function App() {
     },
     [notify]
   );
+
+  const handleSaveDraft = useCallback((draft: MedicineRequest) => {
+    setDrafts((prev) => {
+      const idx = prev.findIndex((d) => d.id === draft.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = draft;
+        return [draft, ...next.filter((d) => d.id !== draft.id)];
+      }
+      return [draft, ...prev];
+    });
+  }, []);
+
+  const handleDeleteDraft = useCallback((draftId: string) => {
+    setDrafts((prev) => prev.filter((d) => d.id !== draftId));
+    setPreview((prev) => (prev?.request.id === draftId ? null : prev));
+    setPrintTarget((prev) => (prev?.id === draftId ? null : prev));
+    setDownloadTarget((prev) => (prev?.id === draftId ? null : prev));
+  }, []);
 
   const handleApproveRequest = useCallback(
     (requestId: string) => {
@@ -310,16 +360,23 @@ export default function App() {
   const handleRejectRequest = useCallback(
     (requestId: string) => {
       if (!currentUser || currentUser.role !== 'manager') return;
+      if (rejectTimersRef.current[requestId] !== undefined) return;
       const target = requests.find((r) => r.id === requestId);
-      setRequests((prev) => prev.filter((req) => req.id !== requestId));
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
       setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
       setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
+
+      // Mark rejected briefly; auto-delete permanently after 0.5 seconds (500ms)
+      setRequests((prev) =>
+        prev.map((req) => (req.id === requestId ? { ...req, status: 'rejected' } : req))
+      );
+
       if (isSupabaseConfigured) {
         void deleteRequestInSupabase(requestId).then((res) => {
           if (!res.ok) notify('error', `Failed to delete rejected request in Supabase: ${res.error}`);
         });
       }
+
       if (target) {
         notify('info', `Rejected and permanently deleted ${target.refNo}.`);
       }
@@ -441,11 +498,14 @@ export default function App() {
           <EmployeePanel
             currentUser={currentUser}
             requests={requests}
+            drafts={drafts}
             companies={companies}
             language={language}
             onToggleLanguage={handleToggleLanguage}
             onLogout={handleLogout}
             onSubmitRequest={handleSubmitRequest}
+            onSaveDraft={handleSaveDraft}
+            onDeleteDraft={handleDeleteDraft}
             onAddCompany={handleAddCompany}
             onPreviewRequest={(request) => setPreview({ request, canReview: false })}
             onPrintRequest={handlePrintRequest}
@@ -470,7 +530,9 @@ export default function App() {
       {/* Form Preview Modal */}
       {preview && currentUser && (() => {
         const activeReq =
-          requests.find((r) => r.id === preview.request.id) || preview.request;
+          requests.find((r) => r.id === preview.request.id) ||
+          drafts.find((d) => d.id === preview.request.id) ||
+          preview.request;
         const staffSig = users.find((u) => u.id === activeReq.staffId)?.signatureDataUrl;
         return (
           <FormPreviewModal

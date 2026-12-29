@@ -12,6 +12,9 @@ import {
   Download,
   RotateCcw,
   Search,
+  FileEdit,
+  Save,
+  Trash2,
 } from 'lucide-react';
 import {
   ExpiredCommentType,
@@ -26,6 +29,7 @@ import {
 } from '../types';
 import {
   formatDisplayDate,
+  formatTimestamp,
   generateId,
   generateRefNo,
   getTodayISO,
@@ -33,16 +37,19 @@ import {
 import { AppShell, NavItem } from './AppShell';
 import { FormHeader } from './FormHeader';
 
-type EmployeeTab = 'dashboard' | 'requisition' | 'expired' | 'approved';
+type EmployeeTab = 'dashboard' | 'requisition' | 'expired' | 'drafts' | 'approved';
 
 interface EmployeePanelProps {
   currentUser: User;
   requests: MedicineRequest[];
+  drafts: MedicineRequest[];
   companies: string[];
   language: UiLanguage;
   onToggleLanguage: () => void;
   onLogout: () => void;
   onSubmitRequest: (req: MedicineRequest) => void;
+  onSaveDraft: (draft: MedicineRequest) => void;
+  onDeleteDraft: (draftId: string) => void;
   onAddCompany: (companyName: string) => void;
   onPreviewRequest: (req: MedicineRequest) => void;
   onPrintRequest: (req: MedicineRequest) => void;
@@ -82,11 +89,14 @@ function createEmptyExpRow(sl: number): ExpiredRow {
 export function EmployeePanel({
   currentUser,
   requests,
+  drafts,
   companies,
   language,
   onToggleLanguage,
   onLogout,
   onSubmitRequest,
+  onSaveDraft,
+  onDeleteDraft,
   onAddCompany,
   onPreviewRequest,
   onPrintRequest,
@@ -104,6 +114,7 @@ export function EmployeePanel({
     createEmptyReqRow(3),
   ]);
   const [reqError, setReqError] = useState('');
+  const [editingReqDraftId, setEditingReqDraftId] = useState<string | null>(null);
 
   // Expired Medicine form state
   const [expDate, setExpDate] = useState<string>(getTodayISO());
@@ -115,6 +126,10 @@ export function EmployeePanel({
     createEmptyExpRow(3),
   ]);
   const [expError, setExpError] = useState('');
+  const [editingExpDraftId, setEditingExpDraftId] = useState<string | null>(null);
+
+  // Draft delete confirmation
+  const [confirmDeleteDraftId, setConfirmDeleteDraftId] = useState<string | null>(null);
 
   // Approved / history filter state
   const [historyFilter, setHistoryFilter] = useState<'approved' | 'pending' | 'all'>(
@@ -126,6 +141,11 @@ export function EmployeePanel({
   const myRequests = useMemo(
     () => requests.filter((r) => r.staffId === currentUser.id),
     [requests, currentUser.id]
+  );
+
+  const myDrafts = useMemo(
+    () => drafts.filter((d) => d.staffId === currentUser.id),
+    [drafts, currentUser.id]
   );
 
   const myApprovedCount = useMemo(
@@ -169,6 +189,12 @@ export function EmployeePanel({
       icon: <PackageMinus className="w-4 h-4" />,
     },
     {
+      id: 'drafts',
+      label: isMixed ? 'ড্রাফট' : 'Drafts',
+      icon: <FileEdit className="w-4 h-4" />,
+      count: myDrafts.length,
+    },
+    {
       id: 'approved',
       label: isMixed ? 'অ্যাপ্রুভড' : 'Approved',
       icon: <CheckCircle2 className="w-4 h-4" />,
@@ -206,6 +232,62 @@ export function EmployeePanel({
     setReqDate(getTodayISO());
     setReqRows([createEmptyReqRow(1), createEmptyReqRow(2), createEmptyReqRow(3)]);
     setReqError('');
+    setEditingReqDraftId(null);
+  }
+
+  function handleSaveReqDraft() {
+    setReqError('');
+    const nonEmpty = reqRows.filter(
+      (r) =>
+        r.productName.trim() ||
+        r.barcode.trim() ||
+        r.stockQty.trim() ||
+        r.orderQty.trim() ||
+        r.companyName.trim()
+    );
+    if (nonEmpty.length === 0) {
+      setReqError('Please enter at least one item before saving a draft.');
+      return;
+    }
+
+    const existing = editingReqDraftId
+      ? myDrafts.find((d) => d.id === editingReqDraftId)
+      : undefined;
+    const draftId = existing?.id || generateId('drf-req');
+    const draftRefNo =
+      existing?.refNo || `DRF-REQ-${String(myDrafts.length + 1).padStart(3, '0')}`;
+
+    const cleanedRows: RequisitionRow[] = nonEmpty.map((r, idx) => ({
+      ...r,
+      sl: idx + 1,
+      productName: r.productName.trim(),
+      barcode: r.barcode.trim(),
+      stockQty: r.stockQty.trim(),
+      stockUnit: (r.stockUnit || 'Pcs') as QuantityUnit,
+      orderQty: r.orderQty.trim(),
+      orderUnit: (r.orderUnit || 'Pcs') as QuantityUnit,
+      orderBoxTotal:
+        r.orderUnit === 'Box' && r.orderBoxTotal?.trim() ? r.orderBoxTotal.trim() : undefined,
+      companyName: r.companyName.trim(),
+    }));
+
+    const draft: RequisitionRequest = {
+      id: draftId,
+      refNo: draftRefNo,
+      type: 'requisition',
+      status: 'draft',
+      staffId: currentUser.id,
+      staffName: currentUser.fullName,
+      staffSignature: currentUser.signatureDataUrl,
+      date: reqDate || getTodayISO(),
+      submittedAt: new Date().toISOString(),
+      items: cleanedRows,
+    };
+
+    onSaveDraft(draft);
+    onNotify('success', `Saved draft ${draft.refNo}.`);
+    resetReqForm();
+    setActiveTab('drafts');
   }
 
   function handleSubmitRequisition(e: FormEvent) {
@@ -255,6 +337,9 @@ export function EmployeePanel({
     };
 
     onSubmitRequest(newReq);
+    if (editingReqDraftId) {
+      onDeleteDraft(editingReqDraftId);
+    }
     onNotify('success', `Requisition ${newReq.refNo} sent to Manager's Inbox.`);
     resetReqForm();
     setHistoryFilter('pending');
@@ -331,6 +416,102 @@ export function EmployeePanel({
     setShowCustomCompany(false);
     setExpRows([createEmptyExpRow(1), createEmptyExpRow(2), createEmptyExpRow(3)]);
     setExpError('');
+    setEditingExpDraftId(null);
+  }
+
+  function handleSaveExpDraft() {
+    setExpError('');
+    const nonEmpty = expRows.filter(
+      (r) =>
+        r.productName.trim() ||
+        r.barcode.trim() ||
+        r.qty.trim() ||
+        r.commentType ||
+        r.companyName?.trim()
+    );
+    if (nonEmpty.length === 0) {
+      setExpError('Please enter at least one item before saving a draft.');
+      return;
+    }
+
+    const existing = editingExpDraftId
+      ? myDrafts.find((d) => d.id === editingExpDraftId)
+      : undefined;
+    const draftId = existing?.id || generateId('drf-exp');
+    const draftRefNo =
+      existing?.refNo || `DRF-EXP-${String(myDrafts.length + 1).padStart(3, '0')}`;
+
+    const cleanedRows: ExpiredRow[] = nonEmpty.map((r, idx) => {
+      const commentType: ExpiredCommentType =
+        r.commentType === 'damage' ? 'damage' : r.commentType === 'expired' ? 'expired' : '';
+      const expiryDate = commentType === 'expired' ? (r.expiryDate || '').trim() : '';
+      const comment =
+        commentType === 'expired' && expiryDate
+          ? `Expired (Exp: ${formatDisplayDate(expiryDate)})`
+          : commentType === 'expired'
+            ? 'Expired'
+            : commentType === 'damage'
+              ? 'Damage'
+              : '';
+      return {
+        ...r,
+        sl: idx + 1,
+        productName: r.productName.trim(),
+        barcode: r.barcode.trim(),
+        qty: r.qty.trim(),
+        commentType,
+        expiryDate,
+        comment,
+        companyName: (r.companyName || '').trim(),
+      };
+    });
+
+    const uniqueCompanies = Array.from(
+      new Set(cleanedRows.map((r) => r.companyName).filter((c): c is string => Boolean(c)))
+    );
+
+    const draft: ExpiredRequest = {
+      id: draftId,
+      refNo: draftRefNo,
+      type: 'expired',
+      status: 'draft',
+      staffId: currentUser.id,
+      staffName: currentUser.fullName,
+      staffSignature: currentUser.signatureDataUrl,
+      companyName: uniqueCompanies.join(', '),
+      date: expDate || getTodayISO(),
+      submittedAt: new Date().toISOString(),
+      items: cleanedRows,
+    };
+
+    onSaveDraft(draft);
+    onNotify('success', `Saved draft ${draft.refNo}.`);
+    resetExpForm();
+    setActiveTab('drafts');
+  }
+
+  function handleOpenDraft(draft: MedicineRequest) {
+    if (draft.type === 'requisition') {
+      setReqDate(draft.date || getTodayISO());
+      setReqRows(
+        draft.items.length > 0
+          ? draft.items.map((item, idx) => ({ ...item, sl: idx + 1 }))
+          : [createEmptyReqRow(1)]
+      );
+      setReqError('');
+      setEditingReqDraftId(draft.id);
+      setActiveTab('requisition');
+    } else {
+      setExpDate(draft.date || getTodayISO());
+      setExpRows(
+        draft.items.length > 0
+          ? draft.items.map((item, idx) => ({ ...item, sl: idx + 1 }))
+          : [createEmptyExpRow(1)]
+      );
+      setExpError('');
+      setEditingExpDraftId(draft.id);
+      setActiveTab('expired');
+    }
   }
 
   function handleSubmitExpired(e: FormEvent) {
@@ -420,6 +601,9 @@ export function EmployeePanel({
     };
 
     onSubmitRequest(newExp);
+    if (editingExpDraftId) {
+      onDeleteDraft(editingExpDraftId);
+    }
     onNotify('success', `Expired Medicine List ${newExp.refNo} sent to Manager's Inbox.`);
     resetExpForm();
     setHistoryFilter('pending');
@@ -430,6 +614,7 @@ export function EmployeePanel({
     dashboard: isMixed ? 'Staff Dashboard (ড্যাশবোর্ড)' : 'Staff Dashboard',
     requisition: isMixed ? 'রিকুজিশন তৈরি — Requisition From' : 'Create Requisition',
     expired: isMixed ? 'স্টক আউট রিকুয়েস্ট — Expired Medicine List' : 'Stock Out / Expired Request',
+    drafts: isMixed ? 'ড্রাফট তালিকা — Drafts' : 'Saved Drafts',
     approved: isMixed ? 'অ্যাপ্রুভড ও সাবমিশন তালিকা' : 'Approved & Submitted Forms',
   };
 
@@ -573,6 +758,24 @@ export function EmployeePanel({
           className="bg-white border border-[#DCE3E0] rounded-lg p-5 sm:p-8 max-w-[1040px] mx-auto"
         >
           <FormHeader compact />
+
+          {editingReqDraftId && (
+            <div className="mb-4 px-3.5 py-2.5 bg-[#F2F8F6] border border-[#CBE0D8] rounded-md flex flex-wrap items-center justify-between gap-2 text-xs text-[#0B3B2E]">
+              <span>
+                {isMixed ? 'ড্রাফট এডিট করছেন:' : 'Editing Draft:'}{' '}
+                <strong className="font-mono">
+                  {myDrafts.find((d) => d.id === editingReqDraftId)?.refNo || 'Draft'}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={resetReqForm}
+                className="font-semibold underline hover:text-[#085441] cursor-pointer"
+              >
+                {isMixed ? 'বাতিল করুন' : 'Cancel Edit'}
+              </button>
+            </div>
+          )}
 
           <div className="text-center mb-5">
             <h2 className="text-xl font-bold text-[#0F1D18] underline underline-offset-4 decoration-[#0B6B53]/50">
@@ -788,6 +991,14 @@ export function EmployeePanel({
               Reset Form
             </button>
             <button
+              type="button"
+              onClick={handleSaveReqDraft}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {isMixed ? 'ড্রাফট সেভ করুন' : 'Save Draft'}
+            </button>
+            <button
               type="submit"
               className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md transition-colors cursor-pointer"
             >
@@ -805,6 +1016,24 @@ export function EmployeePanel({
           className="bg-white border border-[#DCE3E0] rounded-lg p-5 sm:p-8 max-w-[1080px] mx-auto"
         >
           <FormHeader compact />
+
+          {editingExpDraftId && (
+            <div className="mb-4 px-3.5 py-2.5 bg-[#F2F8F6] border border-[#CBE0D8] rounded-md flex flex-wrap items-center justify-between gap-2 text-xs text-[#0B3B2E]">
+              <span>
+                {isMixed ? 'ড্রাফট এডিট করছেন:' : 'Editing Draft:'}{' '}
+                <strong className="font-mono">
+                  {myDrafts.find((d) => d.id === editingExpDraftId)?.refNo || 'Draft'}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={resetExpForm}
+                className="font-semibold underline hover:text-[#085441] cursor-pointer"
+              >
+                {isMixed ? 'বাতিল করুন' : 'Cancel Edit'}
+              </button>
+            </div>
+          )}
 
           <div className="text-center mb-5">
             <h2 className="text-xl font-bold text-[#0F1D18] underline underline-offset-4 decoration-[#0B6B53]/50">
@@ -1037,6 +1266,14 @@ export function EmployeePanel({
               Reset Form
             </button>
             <button
+              type="button"
+              onClick={handleSaveExpDraft}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {isMixed ? 'ড্রাফট সেভ করুন' : 'Save Draft'}
+            </button>
+            <button
               type="submit"
               className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md transition-colors cursor-pointer"
             >
@@ -1045,6 +1282,121 @@ export function EmployeePanel({
             </button>
           </div>
         </form>
+      )}
+
+      {/* DRAFTS LIST */}
+      {activeTab === 'drafts' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-[#DCE3E0] rounded-lg overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#DCE3E0] bg-[#F9FBFA] text-xs font-semibold text-[#556A62]">
+                    <th className="px-4 py-3">Draft ID</th>
+                    <th className="px-4 py-3">Form Type</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3 text-right">Items</th>
+                    <th className="px-4 py-3">Last Saved</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E9EFEC]">
+                  {myDrafts.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-14 text-center text-sm text-[#556A62]">
+                        {isMixed
+                          ? 'কোনো ড্রাফট সেভ করা নেই। ফর্ম তৈরি করার সময় "ড্রাফট সেভ করুন" বাটনে ক্লিক করে রাখুন।'
+                          : 'No saved drafts yet. Click "Save Draft" inside Requisition From or Expired Medicine List.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    myDrafts.map((draft) => (
+                      <tr key={draft.id} className="hover:bg-[#F9FBFA] transition-colors">
+                        <td className="px-4 py-3 font-mono text-xs font-medium text-[#0F1D18] tabular-nums">
+                          {draft.refNo}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="font-medium text-[#0F1D18]">
+                            {draft.type === 'requisition'
+                              ? 'Requisition From'
+                              : 'Expired Medicine List'}
+                          </span>
+                          {draft.type === 'expired' && draft.companyName && (
+                            <span className="block text-xs text-[#556A62]">{draft.companyName}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums">
+                          {formatDisplayDate(draft.date)}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums text-[#2C3E37]">
+                          {draft.items.length}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums">
+                          {formatTimestamp(draft.submittedAt)}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {confirmDeleteDraftId === draft.id ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteDraft(draft.id);
+                                  if (editingReqDraftId === draft.id) resetReqForm();
+                                  if (editingExpDraftId === draft.id) resetExpForm();
+                                  setConfirmDeleteDraftId(null);
+                                  onNotify('info', `Deleted draft ${draft.refNo}.`);
+                                }}
+                                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded cursor-pointer"
+                              >
+                                {isMixed ? 'ডিলেট করুন' : 'Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteDraftId(null)}
+                                className="h-8 px-2 text-xs text-[#556A62] hover:text-[#0F1D18] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenDraft(draft)}
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded cursor-pointer whitespace-nowrap"
+                              >
+                                <FileEdit className="w-3.5 h-3.5" />
+                                {isMixed ? 'ওপেন করুন' : 'Open'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDownloadRequest(draft)}
+                                title="Download PDF"
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded cursor-pointer whitespace-nowrap"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                Download
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteDraftId(draft.id)}
+                                title="Delete draft"
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#556A62] hover:text-[#B91C1C] border border-[#DCE3E0] hover:border-[#FCA5A5] rounded cursor-pointer whitespace-nowrap"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* APPROVED & SUBMISSIONS LIST */}

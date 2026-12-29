@@ -13,6 +13,7 @@ const STORAGE_KEYS = {
   companies: 'mh_companies_v2',
   session: 'mh_session_user_id_v2',
   language: 'mh_ui_language_v1',
+  drafts: 'mh_drafts_v1',
 } as const;
 
 export const DEFAULT_COMPANIES: string[] = [
@@ -357,6 +358,18 @@ export function saveRequests(requests: MedicineRequest[]): boolean {
   return safeWriteJson(STORAGE_KEYS.requests, requests);
 }
 
+export function loadDrafts(): MedicineRequest[] {
+  const existing = safeReadJson<MedicineRequest[] | null>(STORAGE_KEYS.drafts, null);
+  if (!existing || !Array.isArray(existing)) {
+    return [];
+  }
+  return existing;
+}
+
+export function saveDrafts(drafts: MedicineRequest[]): boolean {
+  return safeWriteJson(STORAGE_KEYS.drafts, drafts);
+}
+
 export function loadCompanies(): string[] {
   const existing = safeReadJson<string[] | null>(STORAGE_KEYS.companies, null);
   if (!existing || !Array.isArray(existing)) {
@@ -389,6 +402,7 @@ export function resetAllSystemData(): {
   safeWriteJson(STORAGE_KEYS.users, freshUsers);
   safeWriteJson(STORAGE_KEYS.requests, freshRequests);
   safeWriteJson(STORAGE_KEYS.companies, freshCompanies);
+  safeWriteJson(STORAGE_KEYS.drafts, []);
   return {
     users: freshUsers,
     requests: freshRequests,

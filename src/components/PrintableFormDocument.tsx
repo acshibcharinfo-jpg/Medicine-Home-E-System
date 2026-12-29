@@ -50,14 +50,18 @@ export function PrintableFormDocument({
                   ? 'text-[#15803D] font-semibold'
                   : request.status === 'rejected'
                     ? 'text-[#B91C1C] font-semibold'
-                    : 'text-[#B45309] font-semibold'
+                    : request.status === 'draft'
+                      ? 'text-[#556A62] font-semibold'
+                      : 'text-[#B45309] font-semibold'
               }
             >
               {request.status === 'approved'
                 ? 'Approved'
                 : request.status === 'rejected'
                   ? 'Rejected'
-                  : 'Pending Approval'}
+                  : request.status === 'draft'
+                    ? 'Draft'
+                    : 'Pending Approval'}
             </span>
           </p>
         </div>

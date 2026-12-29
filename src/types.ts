@@ -2,7 +2,7 @@ export type UserRole = 'admin' | 'employee' | 'manager';
 
 export type RequestType = 'requisition' | 'expired';
 
-export type RequestStatus = 'pending' | 'approved' | 'rejected';
+export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'draft';
 
 export type UiLanguage = 'mixed' | 'en';
 
