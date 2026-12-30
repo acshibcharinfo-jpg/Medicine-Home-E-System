@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { MedicineRequest, User } from '../types';
-import { formatDisplayDate, formatTimestamp } from '../utils/storage';
+import { formatDisplayDate, formatTimestamp, getFormTypeTitle } from '../utils/storage';
 import { AppShell, NavItem } from './AppShell';
 import { AccountSettingsPanel } from './AccountSettingsPanel';
 
@@ -52,7 +52,9 @@ export function ManagerPanel({
 }: ManagerPanelProps) {
   const [activeTab, setActiveTab] = useState<ManagerTab>('inbox');
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'requisition' | 'expired'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'requisition' | 'expired' | 'expired_list'>(
+    'all'
+  );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<MedicineRequest | null>(null);
@@ -79,7 +81,8 @@ export function ManagerPanel({
       return (
         r.refNo.toLowerCase().includes(q) ||
         r.staffName.toLowerCase().includes(q) ||
-        (r.type === 'expired' && r.companyName.toLowerCase().includes(q)) ||
+        ((r.type === 'expired' || r.type === 'expired_list') &&
+          r.companyName.toLowerCase().includes(q)) ||
         r.items.some((item) => item.productName.toLowerCase().includes(q))
       );
     });
@@ -93,7 +96,8 @@ export function ManagerPanel({
       return (
         r.refNo.toLowerCase().includes(q) ||
         r.staffName.toLowerCase().includes(q) ||
-        (r.type === 'expired' && r.companyName.toLowerCase().includes(q)) ||
+        ((r.type === 'expired' || r.type === 'expired_list') &&
+          r.companyName.toLowerCase().includes(q)) ||
         r.items.some((item) => item.productName.toLowerCase().includes(q))
       );
     });
@@ -187,8 +191,8 @@ export function ManagerPanel({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
 
-            <div className="inline-flex items-center gap-1 p-1 bg-[#E9EFEC] rounded-md">
-              {(['all', 'requisition', 'expired'] as const).map((t) => (
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#E9EFEC] rounded-md">
+              {(['all', 'requisition', 'expired', 'expired_list'] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -199,7 +203,13 @@ export function ManagerPanel({
                       : 'text-[#556A62] hover:text-[#0F1D18]'
                   }`}
                 >
-                  {t === 'all' ? 'All Types' : t === 'requisition' ? 'Requisitions' : 'Expired List'}
+                  {t === 'all'
+                    ? 'All Types'
+                    : t === 'requisition'
+                      ? 'Requisitions'
+                      : t === 'expired'
+                        ? 'Stock Out / Expired'
+                        : 'Expired List'}
                 </button>
               ))}
             </div>
@@ -247,11 +257,9 @@ export function ManagerPanel({
                         </td>
                         <td className="px-4 py-3">
                           <span className="font-semibold text-[#0F1D18]">
-                            {req.type === 'requisition'
-                              ? 'Requisition From'
-                              : 'Expired Medicine List'}
+                            {getFormTypeTitle(req.type)}
                           </span>
-                          {req.type === 'expired' && (
+                          {(req.type === 'expired' || req.type === 'expired_list') && req.companyName && (
                             <span className="block text-xs text-[#556A62]">{req.companyName}</span>
                           )}
                         </td>
@@ -365,11 +373,9 @@ export function ManagerPanel({
                         </td>
                         <td className="px-4 py-3">
                           <span className="font-semibold text-[#0F1D18]">
-                            {req.type === 'requisition'
-                              ? 'Requisition From'
-                              : 'Expired Medicine List'}
+                            {getFormTypeTitle(req.type)}
                           </span>
-                          {req.type === 'expired' && (
+                          {(req.type === 'expired' || req.type === 'expired_list') && req.companyName && (
                             <span className="block text-xs text-[#556A62]">{req.companyName}</span>
                           )}
                         </td>

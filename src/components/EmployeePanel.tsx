@@ -17,9 +17,12 @@ import {
   Trash2,
   Settings,
   AlertTriangle,
+  ClipboardList,
 } from 'lucide-react';
 import {
   ExpiredCommentType,
+  ExpiredListRequest,
+  ExpiredListRow,
   ExpiredRequest,
   ExpiredRow,
   MedicineRequest,
@@ -30,11 +33,14 @@ import {
 } from '../types';
 import {
   formatDisplayDate,
+  formatMrpNumber,
   formatTimestamp,
   generateDraftRefNo,
   generateId,
   generateRefNo,
+  getFormTypeTitle,
   getTodayISO,
+  parseMrpNumber,
 } from '../utils/storage';
 import { AppShell, NavItem } from './AppShell';
 import { FormHeader } from './FormHeader';
@@ -44,6 +50,7 @@ type EmployeeTab =
   | 'dashboard'
   | 'requisition'
   | 'expired'
+  | 'expired_list'
   | 'drafts'
   | 'rejected'
   | 'approved'
@@ -104,6 +111,16 @@ function createEmptyExpRow(sl: number): ExpiredRow {
   };
 }
 
+function createEmptyExplRow(sl: number): ExpiredListRow {
+  return {
+    id: generateId('explr'),
+    sl,
+    productName: '',
+    expiredQty: '',
+    mrp: '',
+  };
+}
+
 export function EmployeePanel({
   currentUser,
   users,
@@ -153,6 +170,23 @@ export function EmployeePanel({
   const [isSubmittingExp, setIsSubmittingExp] = useState(false);
   const expErrorRef = useRef<HTMLParagraphElement>(null);
 
+  // Expired List (Company + Expired Qty + MRP) form state
+  const [explCompany, setExplCompany] = useState<string>('');
+  const [explCustomCompany, setExplCustomCompany] = useState<string>('');
+  const [showExplCustomCompany, setShowExplCustomCompany] = useState(false);
+  const [explDate, setExplDate] = useState<string>(getTodayISO());
+  const [explRows, setExplRows] = useState<ExpiredListRow[]>([
+    createEmptyExplRow(1),
+    createEmptyExplRow(2),
+    createEmptyExplRow(3),
+  ]);
+  const [explError, setExplError] = useState('');
+  const [editingExplDraftId, setEditingExplDraftId] = useState<string | null>(null);
+  const [editingRejectedExplId, setEditingRejectedExplId] = useState<string | null>(null);
+  const [isSubmittingExpl, setIsSubmittingExpl] = useState(false);
+  const [focusedMrpRowId, setFocusedMrpRowId] = useState<string | null>(null);
+  const explErrorRef = useRef<HTMLParagraphElement>(null);
+
   // Draft & rejected return delete confirmation
   const [confirmDeleteDraftId, setConfirmDeleteDraftId] = useState<string | null>(null);
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
@@ -164,7 +198,9 @@ export function EmployeePanel({
   const [historyFilter, setHistoryFilter] = useState<'approved' | 'pending' | 'all'>(
     'approved'
   );
-  const [historyType, setHistoryType] = useState<'all' | 'requisition' | 'expired'>('all');
+  const [historyType, setHistoryType] = useState<'all' | 'requisition' | 'expired' | 'expired_list'>(
+    'all'
+  );
   const [historySearch, setHistorySearch] = useState('');
 
   const myRequests = useMemo(
@@ -197,6 +233,21 @@ export function EmployeePanel({
     [editingRejectedExpId, myRequests]
   );
 
+  const editingRejectedExpl = useMemo(
+    () => (editingRejectedExplId ? myRequests.find((r) => r.id === editingRejectedExplId) : undefined),
+    [editingRejectedExplId, myRequests]
+  );
+
+  const explTotalQty = useMemo(
+    () => explRows.reduce((sum, r) => sum + (Number(r.expiredQty) || 0), 0),
+    [explRows]
+  );
+
+  const explTotalMrp = useMemo(
+    () => explRows.reduce((sum, r) => sum + parseMrpNumber(r.mrp), 0),
+    [explRows]
+  );
+
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
     return myRequests.filter((r) => {
@@ -206,7 +257,8 @@ export function EmployeePanel({
       if (!q) return true;
       return (
         r.refNo.toLowerCase().includes(q) ||
-        (r.type === 'expired' && r.companyName.toLowerCase().includes(q)) ||
+        ((r.type === 'expired' || r.type === 'expired_list') &&
+          r.companyName.toLowerCase().includes(q)) ||
         r.items.some((i) => i.productName.toLowerCase().includes(q))
       );
     });
@@ -227,6 +279,11 @@ export function EmployeePanel({
       id: 'expired',
       label: 'Stock Out / Expired',
       icon: <PackageMinus className="w-4 h-4" />,
+    },
+    {
+      id: 'expired_list',
+      label: 'Expired List',
+      icon: <ClipboardList className="w-4 h-4" />,
     },
     {
       id: 'drafts',
@@ -634,6 +691,24 @@ export function EmployeePanel({
       setEditingRejectedReqId(null);
       setEditingReqDraftId(draft.id);
       setActiveTab('requisition');
+    } else if (draft.type === 'expired_list') {
+      setExplCompany(draft.companyName || '');
+      setExplDate(draft.date || getTodayISO());
+      setExplRows(
+        draft.items.length > 0
+          ? draft.items.map((item, idx) => ({
+              id: item.id || generateId('explr'),
+              sl: idx + 1,
+              productName: item.productName || '',
+              expiredQty: item.expiredQty || '',
+              mrp: item.mrp || '',
+            }))
+          : [createEmptyExplRow(1)]
+      );
+      setExplError('');
+      setEditingRejectedExplId(null);
+      setEditingExplDraftId(draft.id);
+      setActiveTab('expired_list');
     } else {
       setExpDate(draft.date || getTodayISO());
       setExpRows(
@@ -681,6 +756,24 @@ export function EmployeePanel({
       setEditingReqDraftId(null);
       setEditingRejectedReqId(req.id);
       setActiveTab('requisition');
+    } else if (req.type === 'expired_list') {
+      setExplCompany(req.companyName || '');
+      setExplDate(req.date || getTodayISO());
+      setExplRows(
+        req.items.length > 0
+          ? req.items.map((item, idx) => ({
+              id: item.id || generateId('explr'),
+              sl: idx + 1,
+              productName: item.productName || '',
+              expiredQty: item.expiredQty || '',
+              mrp: item.mrp || '',
+            }))
+          : [createEmptyExplRow(1)]
+      );
+      setExplError('');
+      setEditingExplDraftId(null);
+      setEditingRejectedExplId(req.id);
+      setActiveTab('expired_list');
     } else {
       setExpDate(req.date || getTodayISO());
       setExpRows(
@@ -823,10 +916,207 @@ export function EmployeePanel({
     }
   }
 
+  // Expired List (Company Name + SL + Product Name + Expired Quantity + MRP) handlers
+  function updateExplRow(rowId: string, field: keyof Omit<ExpiredListRow, 'id' | 'sl'>, val: string) {
+    setExplRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, [field]: val } : r)));
+  }
+
+  function addExplRow() {
+    setExplRows((prev) => [...prev, createEmptyExplRow(prev.length + 1)]);
+  }
+
+  function removeExplRow(rowId: string) {
+    setExplRows((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev
+        .filter((r) => r.id !== rowId)
+        .map((r, idx) => ({ ...r, sl: idx + 1 }));
+    });
+  }
+
+  function handleSaveExplCustomCompany() {
+    const trimmed = explCustomCompany.trim();
+    if (!trimmed) return;
+    onAddCompany(trimmed);
+    setExplCompany(trimmed);
+    setExplCustomCompany('');
+    setShowExplCustomCompany(false);
+    onNotify('info', `Added "${trimmed}" to company list.`);
+  }
+
+  function resetExplForm() {
+    setExplCompany('');
+    setExplCustomCompany('');
+    setShowExplCustomCompany(false);
+    setExplDate(getTodayISO());
+    setExplRows([createEmptyExplRow(1), createEmptyExplRow(2), createEmptyExplRow(3)]);
+    setExplError('');
+    setEditingExplDraftId(null);
+    setEditingRejectedExplId(null);
+  }
+
+  function showExplError(msg: string) {
+    setExplError(msg);
+    window.setTimeout(() => {
+      explErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 30);
+  }
+
+  async function handleSaveExplDraft() {
+    if (isSavingDraft) return;
+    setExplError('');
+    const nonEmpty = explRows.filter(
+      (r) => r.productName.trim() || r.expiredQty.trim() || r.mrp.trim()
+    );
+    if (!explCompany.trim() && nonEmpty.length === 0) {
+      showExplError('Please select a company or enter at least one item before saving a draft.');
+      return;
+    }
+
+    const existing = editingExplDraftId
+      ? myDrafts.find((d) => d.id === editingExplDraftId)
+      : undefined;
+    const draftId = existing?.id || generateId('drf-expl');
+    const draftRefNo = existing?.refNo || generateDraftRefNo('expired_list', drafts);
+
+    const rowsToSave: ExpiredListRow[] = (
+      nonEmpty.length > 0 ? nonEmpty : [createEmptyExplRow(1)]
+    ).map((r, idx) => ({
+      ...r,
+      sl: idx + 1,
+      productName: r.productName.trim(),
+      expiredQty: r.expiredQty.trim(),
+      mrp: r.mrp.trim(),
+    }));
+
+    const draft: ExpiredListRequest = {
+      id: draftId,
+      refNo: draftRefNo,
+      type: 'expired_list',
+      status: 'draft',
+      staffId: currentUser.id,
+      staffName: currentUser.fullName,
+      staffSignature: currentUser.signatureDataUrl,
+      companyName: explCompany.trim(),
+      date: explDate || getTodayISO(),
+      submittedAt: new Date().toISOString(),
+      items: rowsToSave,
+    };
+
+    setIsSavingDraft(true);
+    try {
+      const res = await onSaveDraft(draft);
+      const ok = typeof res === 'boolean' ? res : res.ok;
+      if (!ok) {
+        showExplError(
+          (typeof res !== 'boolean' && res.error) || 'Could not save draft. Please try again.'
+        );
+        return;
+      }
+      const savedRefNo =
+        typeof res !== 'boolean' && res.draft?.refNo ? res.draft.refNo : draft.refNo;
+      onNotify('success', `Saved draft ${savedRefNo}.`);
+      resetExplForm();
+      setActiveTab('drafts');
+    } finally {
+      setIsSavingDraft(false);
+    }
+  }
+
+  async function handleSubmitExpiredList(e: FormEvent) {
+    e.preventDefault();
+    if (isSubmittingExpl) return;
+    setExplError('');
+
+    const trimmedCompany = explCompany.trim();
+    if (!trimmedCompany) {
+      showExplError('Please select a Company Name first.');
+      return;
+    }
+
+    const filled = explRows.filter((r) => r.productName.trim().length > 0);
+    if (filled.length === 0) {
+      showExplError('Please enter at least one product before submitting.');
+      return;
+    }
+
+    const missingQty = filled.find(
+      (r) => !r.expiredQty.trim() || Number.isNaN(Number(r.expiredQty)) || Number(r.expiredQty) <= 0
+    );
+    if (missingQty) {
+      showExplError(`Please enter a valid Expired Quantity for "${missingQty.productName}".`);
+      return;
+    }
+
+    const invalidMrp = filled.find((r) => {
+      const cleaned = r.mrp.replace(/,/g, '').trim();
+      return !cleaned || Number.isNaN(Number(cleaned)) || Number(cleaned) < 0;
+    });
+    if (invalidMrp) {
+      showExplError(`Please enter a valid MRP for "${invalidMrp.productName}".`);
+      return;
+    }
+
+    const cleanedRows: ExpiredListRow[] = filled.map((r, idx) => ({
+      ...r,
+      sl: idx + 1,
+      productName: r.productName.trim(),
+      expiredQty: r.expiredQty.trim(),
+      mrp: r.mrp.replace(/,/g, '').trim(),
+    }));
+
+    onAddCompany(trimmedCompany);
+
+    const targetRejected = editingRejectedExplId
+      ? myRequests.find((r) => r.id === editingRejectedExplId)
+      : undefined;
+
+    const newExpl: ExpiredListRequest = {
+      id: targetRejected ? targetRejected.id : generateId('expl'),
+      refNo: targetRejected ? targetRejected.refNo : generateRefNo('expired_list', requests),
+      type: 'expired_list',
+      status: 'pending',
+      staffId: currentUser.id,
+      staffName: currentUser.fullName,
+      staffSignature: currentUser.signatureDataUrl,
+      companyName: trimmedCompany,
+      date: explDate || getTodayISO(),
+      submittedAt: new Date().toISOString(),
+      items: cleanedRows,
+    };
+
+    setIsSubmittingExpl(true);
+    try {
+      const result = targetRejected
+        ? await onResubmitRequest(newExpl)
+        : await onSubmitRequest(newExpl);
+      if (!result.ok) {
+        showExplError(result.error || 'Failed to submit Expired List. Please try again.');
+        return;
+      }
+      const savedRefNo = result.request?.refNo || newExpl.refNo;
+      if (editingExplDraftId) {
+        await onDeleteDraft(editingExplDraftId);
+      }
+      onNotify(
+        'success',
+        targetRejected
+          ? `Corrected Expired List ${savedRefNo} sent back to Manager's Inbox.`
+          : `Expired List ${savedRefNo} sent to Manager's Inbox.`
+      );
+      resetExplForm();
+      setHistoryFilter('pending');
+      setActiveTab('approved');
+    } finally {
+      setIsSubmittingExpl(false);
+    }
+  }
+
   const pageTitles: Record<EmployeeTab, string> = {
     dashboard: 'Staff Dashboard',
     requisition: 'Create Requisition',
     expired: 'Stock Out / Expired Request',
+    expired_list: 'Expired List',
     drafts: 'Saved Drafts',
     rejected: 'Rejected Return',
     approved: 'Approved & Submitted Forms',
@@ -895,11 +1185,12 @@ export function EmployeePanel({
                           </td>
                           <td className="px-4 py-3">
                             <span className="font-medium text-[#0F1D18]">
-                              {req.type === 'requisition' ? 'Requisition From' : 'Expired Medicine List'}
+                              {getFormTypeTitle(req.type)}
                             </span>
-                            {req.type === 'expired' && (
-                              <span className="block text-xs text-[#556A62]">{req.companyName}</span>
-                            )}
+                            {(req.type === 'expired' || req.type === 'expired_list') &&
+                              req.companyName && (
+                                <span className="block text-xs text-[#556A62]">{req.companyName}</span>
+                              )}
                           </td>
                           <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums">
                             {formatDisplayDate(req.date)}
@@ -1554,6 +1845,320 @@ export function EmployeePanel({
         </form>
       )}
 
+      {/* EXPIRED LIST FORM (Company + SL + Product Name + Expired Quantity + MRP) */}
+      {activeTab === 'expired_list' && (
+        <form
+          onSubmit={handleSubmitExpiredList}
+          className="bg-white border border-[#DCE3E0] rounded-lg p-5 sm:p-8 max-w-[960px] mx-auto"
+        >
+          <FormHeader compact />
+
+          {editingRejectedExpl && (
+            <div className="mb-4 px-4 py-3 bg-[#FEF2F2] border border-[#FCA5A5] rounded-md text-xs text-[#991B1B] space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  Fixing Rejected Return: <strong className="font-mono">{editingRejectedExpl.refNo}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={resetExplForm}
+                  className="font-semibold underline hover:text-[#7F1D1D] cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              </div>
+              <p>
+                <strong>Reason:</strong> {editingRejectedExpl.rejectionReason || 'No reason specified.'}
+              </p>
+              {editingRejectedExpl.approvedByName && (
+                <p className="text-[11px] text-[#7F1D1D] tabular-nums">
+                  Returned by {editingRejectedExpl.approvedByName} ·{' '}
+                  {formatTimestamp(editingRejectedExpl.reviewedAt)}
+                </p>
+              )}
+            </div>
+          )}
+
+          {editingExplDraftId && (
+            <div className="mb-4 px-3.5 py-2.5 bg-[#F2F8F6] border border-[#CBE0D8] rounded-md flex flex-wrap items-center justify-between gap-2 text-xs text-[#0B3B2E]">
+              <span>
+                Editing Draft:{' '}
+                <strong className="font-mono">
+                  {myDrafts.find((d) => d.id === editingExplDraftId)?.refNo || 'Draft'}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={resetExplForm}
+                className="font-semibold underline hover:text-[#085441] cursor-pointer"
+              >
+                Cancel Edit
+              </button>
+            </div>
+          )}
+
+          <div className="text-center mb-5">
+            <h2 className="text-xl font-bold text-[#0F1D18] underline underline-offset-4 decoration-[#0B6B53]/50">
+              Expired List
+            </h2>
+            <p className="text-xs text-[#556A62] mt-1">
+              Select the company name first, then list expired products with quantity and MRP.
+            </p>
+          </div>
+
+          {/* Step 1: Company Name first */}
+          <div className="mb-4">
+            <label htmlFor="expl-company" className="block text-xs font-medium text-[#556A62] mb-1">
+              Company Name
+            </label>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <select
+                id="expl-company"
+                value={explCompany}
+                onChange={(e) => setExplCompany(e.target.value)}
+                className="h-9 px-3 text-sm font-medium bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:max-w-sm cursor-pointer"
+              >
+                <option value="">-- Select Company Name --</option>
+                {explCompany &&
+                  !companies.some((c) => c.toLowerCase() === explCompany.toLowerCase()) && (
+                    <option value={explCompany}>{explCompany}</option>
+                  )}
+                {companies.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              {!showExplCustomCompany ? (
+                <button
+                  type="button"
+                  onClick={() => setShowExplCustomCompany(true)}
+                  className="h-9 px-3 text-xs font-medium text-[#0B3B2E] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded-md transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                >
+                  + Add Custom Company
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={explCustomCompany}
+                    onChange={(e) => setExplCustomCompany(e.target.value)}
+                    placeholder="New company name"
+                    className="h-9 px-2.5 text-xs bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-44"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveExplCustomCompany}
+                    className="h-9 px-3 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md cursor-pointer whitespace-nowrap"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowExplCustomCompany(false);
+                      setExplCustomCompany('');
+                    }}
+                    className="h-9 px-2.5 text-xs font-medium text-[#556A62] hover:text-[#0F1D18] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Step 2: Staff Name & Date */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
+            <div className="text-sm">
+              <label className="block text-xs text-[#556A62] mb-1">Staff Name</label>
+              <input
+                type="text"
+                value={currentUser.fullName}
+                readOnly
+                className="h-9 px-3 text-sm font-semibold bg-[#F6F8F7] border border-[#DCE3E0] rounded-md text-[#0F1D18] w-full sm:w-56"
+              />
+            </div>
+            <div className="text-sm">
+              <label htmlFor="expl-date" className="block text-xs text-[#556A62] mb-1">
+                Date
+              </label>
+              <input
+                id="expl-date"
+                type="date"
+                value={explDate}
+                onChange={(e) => setExplDate(e.target.value)}
+                className="h-9 px-3 text-sm bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:w-40 tabular-nums"
+              />
+            </div>
+          </div>
+
+          {/* Step 3: Dynamic Table (SL, Product Name, Expired Quantity, MRP) */}
+          <div className="overflow-x-auto border border-[#C5D1CC] rounded-md">
+            <table className="w-full min-w-[620px] border-collapse text-sm">
+              <thead>
+                <tr className="bg-[#F2F8F6] text-[#0B3B2E] text-xs font-semibold">
+                  <th className="border-b border-r border-[#C5D1CC] px-2 py-2.5 text-center w-14">
+                    SL
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-left">
+                    Product Name
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-right w-40">
+                    Expired Quantity
+                  </th>
+                  <th className="border-b border-r border-[#C5D1CC] px-2.5 py-2.5 text-right w-36">
+                    MRP
+                  </th>
+                  <th className="border-b border-[#C5D1CC] px-2 py-2.5 text-center w-12">
+                    Row
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#DCE3E0]">
+                {explRows.map((row) => (
+                  <tr key={row.id} className="bg-white">
+                    <td className="border-r border-[#DCE3E0] px-2 py-2 text-center font-mono text-xs text-[#556A62] tabular-nums">
+                      {row.sl}
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <input
+                        type="text"
+                        value={row.productName}
+                        onChange={(e) => updateExplRow(row.id, 'productName', e.target.value)}
+                        placeholder="e.g. Napa Extra 500mg Tablet"
+                        className="w-full h-9 px-2 text-sm text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none"
+                      />
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={row.expiredQty}
+                        onChange={(e) => updateExplRow(row.id, 'expiredQty', e.target.value)}
+                        placeholder="0"
+                        className="w-full h-9 px-2 text-sm font-semibold text-right text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
+                      />
+                    </td>
+                    <td className="border-r border-[#DCE3E0] p-1">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={
+                          focusedMrpRowId === row.id
+                            ? row.mrp
+                            : row.mrp.trim()
+                              ? formatMrpNumber(parseMrpNumber(row.mrp))
+                              : ''
+                        }
+                        onFocus={() => setFocusedMrpRowId(row.id)}
+                        onBlur={() => setFocusedMrpRowId((prev) => (prev === row.id ? null : prev))}
+                        onChange={(e) => {
+                          const cleaned = e.target.value.replace(/,/g, '');
+                          if (cleaned === '' || /^\d*(\.\d*)?$/.test(cleaned)) {
+                            updateExplRow(row.id, 'mrp', cleaned);
+                          }
+                        }}
+                        placeholder="0.00"
+                        className="w-full h-9 px-2 text-sm font-semibold text-right text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
+                      />
+                    </td>
+                    <td className="p-1 text-center">
+                      <button
+                        type="button"
+                        onClick={() => removeExplRow(row.id)}
+                        disabled={explRows.length <= 1}
+                        title="Remove row (-)"
+                        aria-label={`Remove row ${row.sl}`}
+                        className="h-8 w-8 inline-flex items-center justify-center text-[#556A62] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#556A62] cursor-pointer"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-[#F2F8F6] border-t-2 border-[#C5D1CC] text-[#0F1D18] font-bold text-sm">
+                  <td colSpan={2} className="border-r border-[#C5D1CC] px-3 py-2.5 text-right">
+                    Total
+                  </td>
+                  <td className="border-r border-[#C5D1CC] px-3 py-2.5 text-right tabular-nums text-[#0B3B2E]">
+                    {explTotalQty}
+                  </td>
+                  <td className="border-r border-[#C5D1CC] px-3 py-2.5 text-right tabular-nums text-[#0B3B2E] whitespace-nowrap">
+                    {formatMrpNumber(explTotalMrp)} TAKA
+                  </td>
+                  <td className="px-2 py-2.5" />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={addExplRow}
+              className="h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded-md transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Add Row (+)
+            </button>
+            <p className="text-xs text-[#556A62] tabular-nums">
+              {explRows.filter((r) => r.productName.trim()).length} filled · Total Expired Qty:{' '}
+              <strong className="text-[#0F1D18]">{explTotalQty}</strong> · Total MRP:{' '}
+              <strong className="text-[#0F1D18]">{formatMrpNumber(explTotalMrp)} TAKA</strong>
+            </p>
+          </div>
+
+          {explError && (
+            <p
+              ref={explErrorRef}
+              role="alert"
+              className="mt-4 text-xs font-medium text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-md px-3 py-2.5"
+            >
+              {explError}
+            </p>
+          )}
+
+          <div className="mt-6 pt-5 border-t border-[#E9EFEC] flex flex-wrap items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={resetExplForm}
+              disabled={isSubmittingExpl}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] hover:bg-[#F6F8F7] disabled:opacity-50 rounded-md cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Form
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveExplDraft}
+              disabled={isSubmittingExpl || isSavingDraft}
+              className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {isSavingDraft ? 'Saving...' : 'Save Draft'}
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmittingExpl}
+              className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {isSubmittingExpl
+                ? 'Submitting...'
+                : editingRejectedExpl
+                  ? 'Resubmit for Approval'
+                  : 'Submit for Approval'}
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* DRAFTS LIST */}
       {activeTab === 'drafts' && (
         <div className="space-y-4">
@@ -1574,7 +2179,8 @@ export function EmployeePanel({
                   {myDrafts.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-14 text-center text-sm text-[#556A62]">
-                        No saved drafts yet. Click "Save Draft" inside Requisition From or Expired Medicine List.
+                        No saved drafts yet. Click "Save Draft" inside Requisition From, Expired
+                        Medicine List, or Expired List.
                       </td>
                     </tr>
                   ) : (
@@ -1585,13 +2191,14 @@ export function EmployeePanel({
                         </td>
                         <td className="px-4 py-3">
                           <span className="font-medium text-[#0F1D18]">
-                            {draft.type === 'requisition'
-                              ? 'Requisition From'
-                              : 'Expired Medicine List'}
+                            {getFormTypeTitle(draft.type)}
                           </span>
-                          {draft.type === 'expired' && draft.companyName && (
-                            <span className="block text-xs text-[#556A62]">{draft.companyName}</span>
-                          )}
+                          {(draft.type === 'expired' || draft.type === 'expired_list') &&
+                            draft.companyName && (
+                              <span className="block text-xs text-[#556A62]">
+                                {draft.companyName}
+                              </span>
+                            )}
                         </td>
                         <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums">
                           {formatDisplayDate(draft.date)}
@@ -1614,6 +2221,7 @@ export function EmployeePanel({
                                     await onDeleteDraft(draft.id);
                                     if (editingReqDraftId === draft.id) resetReqForm();
                                     if (editingExpDraftId === draft.id) resetExpForm();
+                                    if (editingExplDraftId === draft.id) resetExplForm();
                                     setConfirmDeleteDraftId(null);
                                     onNotify('info', `Deleted draft ${draft.refNo}.`);
                                   } finally {
@@ -1707,13 +2315,14 @@ export function EmployeePanel({
                         </td>
                         <td className="px-4 py-3">
                           <span className="font-medium text-[#0F1D18]">
-                            {req.type === 'requisition'
-                              ? 'Requisition From'
-                              : 'Expired Medicine List'}
+                            {getFormTypeTitle(req.type)}
                           </span>
-                          {req.type === 'expired' && req.companyName && (
-                            <span className="block text-xs text-[#556A62]">{req.companyName}</span>
-                          )}
+                          {(req.type === 'expired' || req.type === 'expired_list') &&
+                            req.companyName && (
+                              <span className="block text-xs text-[#556A62]">
+                                {req.companyName}
+                              </span>
+                            )}
                         </td>
                         <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums whitespace-nowrap">
                           {formatDisplayDate(req.date)}
@@ -1746,6 +2355,7 @@ export function EmployeePanel({
                                     await onDeleteRejectedRequest(req.id);
                                     if (editingRejectedReqId === req.id) resetReqForm();
                                     if (editingRejectedExpId === req.id) resetExpForm();
+                                    if (editingRejectedExplId === req.id) resetExplForm();
                                     setConfirmDeleteRejectedId(null);
                                   } finally {
                                     setDeletingRejectedId(null);
@@ -1828,13 +2438,18 @@ export function EmployeePanel({
               </div>
               <select
                 value={historyType}
-                onChange={(e) => setHistoryType(e.target.value as 'all' | 'requisition' | 'expired')}
+                onChange={(e) =>
+                  setHistoryType(
+                    e.target.value as 'all' | 'requisition' | 'expired' | 'expired_list'
+                  )
+                }
                 aria-label="Filter by form type"
                 className="h-9 px-3 text-xs font-medium bg-white border border-[#DCE3E0] rounded-md text-[#2C3E37] outline-none"
               >
                 <option value="all">All Form Types</option>
                 <option value="requisition">Requisition From</option>
                 <option value="expired">Expired Medicine List</option>
+                <option value="expired_list">Expired List</option>
               </select>
             </div>
             <div className="relative w-full lg:w-64">
@@ -1877,13 +2492,14 @@ export function EmployeePanel({
                         </td>
                         <td className="px-4 py-3">
                           <span className="font-medium text-[#0F1D18]">
-                            {req.type === 'requisition'
-                              ? 'Requisition From'
-                              : 'Expired Medicine List'}
+                            {getFormTypeTitle(req.type)}
                           </span>
-                          {req.type === 'expired' && (
-                            <span className="block text-xs text-[#556A62]">{req.companyName}</span>
-                          )}
+                          {(req.type === 'expired' || req.type === 'expired_list') &&
+                            req.companyName && (
+                              <span className="block text-xs text-[#556A62]">
+                                {req.companyName}
+                              </span>
+                            )}
                         </td>
                         <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums">
                           {formatDisplayDate(req.date)}

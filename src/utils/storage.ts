@@ -1,4 +1,4 @@
-import { MedicineRequest, User } from '../types';
+import { MedicineRequest, RequestType, User } from '../types';
 
 export const BRAND_INFO = {
   name: 'Medicine Home',
@@ -457,17 +457,15 @@ function nextSequenceNumber(existingRefNos: string[], prefix: string): number {
   return maxNum + 1;
 }
 
-export function generateRefNoFromList(
-  type: 'requisition' | 'expired',
-  existingRefNos: string[]
-): string {
+export function generateRefNoFromList(type: RequestType, existingRefNos: string[]): string {
   const year = new Date().getFullYear();
-  const prefix = `${type === 'requisition' ? 'REQ' : 'EXP'}-${year}-`;
+  const shortCode = type === 'requisition' ? 'REQ' : type === 'expired_list' ? 'EXPL' : 'EXP';
+  const prefix = `${shortCode}-${year}-`;
   const nextNum = nextSequenceNumber(existingRefNos, prefix);
   return `${prefix}${String(nextNum).padStart(3, '0')}`;
 }
 
-export function generateRefNo(type: 'requisition' | 'expired', existing: MedicineRequest[]): string {
+export function generateRefNo(type: RequestType, existing: MedicineRequest[]): string {
   return generateRefNoFromList(
     type,
     existing.map((r) => r.refNo)
@@ -475,22 +473,52 @@ export function generateRefNo(type: 'requisition' | 'expired', existing: Medicin
 }
 
 export function generateDraftRefNoFromList(
-  type: 'requisition' | 'expired',
+  type: RequestType,
   existingRefNos: string[]
 ): string {
-  const prefix = type === 'requisition' ? 'DRF-REQ-' : 'DRF-EXP-';
+  const prefix =
+    type === 'requisition' ? 'DRF-REQ-' : type === 'expired_list' ? 'DRF-EXPL-' : 'DRF-EXP-';
   const nextNum = nextSequenceNumber(existingRefNos, prefix);
   return `${prefix}${String(nextNum).padStart(3, '0')}`;
 }
 
 export function generateDraftRefNo(
-  type: 'requisition' | 'expired',
+  type: RequestType,
   existingDrafts: MedicineRequest[]
 ): string {
   return generateDraftRefNoFromList(
     type,
     existingDrafts.map((d) => d.refNo)
   );
+}
+
+export function getFormTypeTitle(type: RequestType): string {
+  if (type === 'requisition') return 'Requisition From';
+  if (type === 'expired_list') return 'Expired List';
+  return 'Expired Medicine List';
+}
+
+export function parseMrpNumber(value: string | number | undefined): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (!value) return 0;
+  const cleaned = String(value).replace(/,/g, '').trim();
+  if (!cleaned) return 0;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : 0;
+}
+
+export function formatMrpNumber(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  const rounded = Math.round(value * 100) / 100;
+  const sign = rounded < 0 ? '-' : '';
+  const abs = Math.abs(rounded);
+  const raw = Number.isInteger(abs) ? String(abs) : abs.toFixed(2);
+  const [intPart, decPart] = raw.split('.');
+  const formattedInt =
+    intPart.length > 3
+      ? `${intPart.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${intPart.slice(-3)}`
+      : intPart;
+  return decPart !== undefined ? `${sign}${formattedInt}.${decPart}` : `${sign}${formattedInt}`;
 }
 
 export function getTodayISO(): string {

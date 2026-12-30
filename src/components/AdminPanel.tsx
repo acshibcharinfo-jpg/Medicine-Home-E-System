@@ -23,6 +23,7 @@ import {
   formatDisplayDate,
   formatTimestamp,
   generateId,
+  getFormTypeTitle,
   isDefaultCompany,
   readImageAsDataUrl,
   readProfilePhotoAsDataUrl,
@@ -135,7 +136,8 @@ export function AdminPanel({
       return (
         r.refNo.toLowerCase().includes(q) ||
         r.staffName.toLowerCase().includes(q) ||
-        (r.type === 'expired' && r.companyName.toLowerCase().includes(q))
+        ((r.type === 'expired' || r.type === 'expired_list') &&
+          r.companyName.toLowerCase().includes(q))
       );
     });
   }, [requests, reqFilter, reqSearch]);
@@ -835,9 +837,9 @@ export function AdminPanel({
                         </td>
                         <td className="px-4 py-3">
                           <span className="font-medium text-[#0F1D18]">
-                            {req.type === 'requisition' ? 'Requisition From' : 'Expired Medicine'}
+                            {getFormTypeTitle(req.type)}
                           </span>
-                          {req.type === 'expired' && (
+                          {(req.type === 'expired' || req.type === 'expired_list') && req.companyName && (
                             <span className="block text-xs text-[#556A62]">{req.companyName}</span>
                           )}
                         </td>

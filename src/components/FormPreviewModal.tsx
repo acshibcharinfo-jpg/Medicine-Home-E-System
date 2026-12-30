@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Download, Printer, X, Trash2, RotateCcw } from 'lucide-react';
 import { MedicineRequest, User } from '../types';
+import { getFormTypeTitle } from '../utils/storage';
 import { PrintableFormDocument } from './PrintableFormDocument';
 
 interface FormPreviewModalProps {
@@ -86,7 +87,7 @@ export function FormPreviewModal({
       className="no-print fixed inset-0 z-50 flex items-start justify-center bg-[#0F1D18]/55 overflow-y-auto p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label={request.type === 'requisition' ? 'Requisition From Preview' : 'Expired Medicine List Preview'}
+      aria-label={`${getFormTypeTitle(request.type)} Preview`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -96,7 +97,7 @@ export function FormPreviewModal({
         <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 bg-white border-b border-[#DCE3E0] px-4 sm:px-6 py-3.5">
           <div className="min-w-0">
             <h3 className="text-sm sm:text-base font-semibold text-[#0F1D18] truncate">
-              {request.type === 'requisition' ? 'Requisition From' : 'Expired Medicine List'}
+              {getFormTypeTitle(request.type)}
             </h3>
             <p className="text-xs text-[#556A62] font-mono tabular-nums">
               {request.refNo} · {request.staffName}

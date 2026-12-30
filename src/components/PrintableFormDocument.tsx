@@ -1,5 +1,11 @@
 import { MedicineRequest } from '../types';
-import { formatDisplayDate, formatTimestamp } from '../utils/storage';
+import {
+  formatDisplayDate,
+  formatMrpNumber,
+  formatTimestamp,
+  getFormTypeTitle,
+  parseMrpNumber,
+} from '../utils/storage';
 import { FormHeader } from './FormHeader';
 
 interface PrintableFormDocumentProps {
@@ -16,9 +22,18 @@ export function PrintableFormDocument({
   const staffSignatureSrc = request.staffSignature || staffSignatureFallback;
   const managerSignatureSrc = request.approvedBySignature || managerSignatureFallback;
   const isRequisition = request.type === 'requisition';
+  const isExpiredList = request.type === 'expired_list';
   const expiredTotalQty =
     request.type === 'expired'
       ? request.items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0)
+      : 0;
+  const expiredListTotalQty =
+    request.type === 'expired_list'
+      ? request.items.reduce((sum, item) => sum + (Number(item.expiredQty) || 0), 0)
+      : 0;
+  const expiredListTotalMrp =
+    request.type === 'expired_list'
+      ? request.items.reduce((sum, item) => sum + parseMrpNumber(item.mrp), 0)
       : 0;
 
   return (
@@ -28,16 +43,28 @@ export function PrintableFormDocument({
       {/* Form Title Row */}
       <div className="text-center mb-5">
         <h2 className="text-xl font-bold text-black tracking-tight underline underline-offset-4 decoration-black">
-          {isRequisition ? 'Requisition From' : 'Expired Medicine List'}
+          {getFormTypeTitle(request.type)}
         </h2>
       </div>
+
+      {/* Company Name (first for Expired List) */}
+      {isExpiredList && (
+        <div className="mb-3 text-sm text-black">
+          <div className="flex items-baseline gap-2">
+            <span className="text-black shrink-0">Company Name:</span>
+            <span className="font-semibold text-black border-b border-dotted border-black flex-1 pb-0.5">
+              {request.companyName || '—'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Meta Fields */}
       <div className="flex flex-row items-start justify-between gap-3 sm:gap-4 mb-6 text-sm text-black">
         <div className="flex-1 min-w-0">
           <div className="flex items-baseline gap-2 max-w-sm">
             <span className="text-black shrink-0">
-              {isRequisition ? 'Staff Name:' : 'Submitted By:'}
+              {isRequisition || isExpiredList ? 'Staff Name:' : 'Submitted By:'}
             </span>
             <span className="font-semibold text-black border-b border-dotted border-black flex-1 pb-0.5">
               {request.staffName}
@@ -118,6 +145,57 @@ export function PrintableFormDocument({
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        ) : request.type === 'expired_list' ? (
+          <table className="w-full border-collapse text-xs sm:text-sm text-black">
+            <thead className="font-['Times_New_Roman',Times,serif]">
+              <tr className="bg-[#F5F5F5] text-black">
+                <th className="border border-black px-2 py-2 text-center font-semibold w-14 whitespace-nowrap">
+                  SL
+                </th>
+                <th className="border border-black px-3 py-2 text-left font-semibold whitespace-nowrap">
+                  Product Name
+                </th>
+                <th className="border border-black px-3 py-2 text-right font-semibold w-36 whitespace-nowrap">
+                  Expired Quantity
+                </th>
+                <th className="border border-black px-3 py-2 text-right font-semibold w-32 whitespace-nowrap">
+                  MRP
+                </th>
+              </tr>
+            </thead>
+            <tbody className="font-['Times_New_Roman',Times,serif] text-[13px] text-black">
+              {request.items.map((row) => (
+                <tr key={row.id}>
+                  <td className="border border-black px-2 py-1.5 text-center tabular-nums align-middle">
+                    {row.sl}
+                  </td>
+                  <td className="border border-black px-3 py-1.5 font-medium align-middle">
+                    {row.productName}
+                  </td>
+                  <td className="border border-black px-3 py-1.5 text-right font-semibold tabular-nums align-middle whitespace-nowrap">
+                    {row.expiredQty || '0'}
+                  </td>
+                  <td className="border border-black px-3 py-1.5 text-right font-semibold tabular-nums align-middle whitespace-nowrap">
+                    {row.mrp ? formatMrpNumber(parseMrpNumber(row.mrp)) : '0'}
+                  </td>
+                </tr>
+              ))}
+              <tr className="bg-[#F9F9F9]">
+                <td
+                  colSpan={2}
+                  className="border border-black px-3 py-2 text-right font-bold"
+                >
+                  Total
+                </td>
+                <td className="border border-black px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">
+                  {expiredListTotalQty}
+                </td>
+                <td className="border border-black px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">
+                  {formatMrpNumber(expiredListTotalMrp)} TAKA
+                </td>
+              </tr>
             </tbody>
           </table>
         ) : (

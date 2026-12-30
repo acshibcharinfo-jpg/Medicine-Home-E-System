@@ -1,6 +1,6 @@
 export type UserRole = 'admin' | 'employee' | 'manager';
 
-export type RequestType = 'requisition' | 'expired';
+export type RequestType = 'requisition' | 'expired' | 'expired_list';
 
 export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'draft';
 
@@ -45,6 +45,14 @@ export interface ExpiredRow {
   companyName?: string;
 }
 
+export interface ExpiredListRow {
+  id: string;
+  sl: number;
+  productName: string;
+  expiredQty: string;
+  mrp: string;
+}
+
 export interface RequisitionRequest {
   id: string;
   refNo: string;
@@ -82,7 +90,26 @@ export interface ExpiredRequest {
   rejectionReason?: string;
 }
 
-export type MedicineRequest = RequisitionRequest | ExpiredRequest;
+export interface ExpiredListRequest {
+  id: string;
+  refNo: string;
+  type: 'expired_list';
+  status: RequestStatus;
+  staffId: string;
+  staffName: string;
+  staffSignature?: string;
+  companyName: string;
+  date: string; // YYYY-MM-DD
+  submittedAt: string; // ISO string
+  items: ExpiredListRow[];
+  approvedById?: string;
+  approvedByName?: string;
+  approvedBySignature?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+}
+
+export type MedicineRequest = RequisitionRequest | ExpiredRequest | ExpiredListRequest;
 
 export interface ToastMessage {
   id: string;

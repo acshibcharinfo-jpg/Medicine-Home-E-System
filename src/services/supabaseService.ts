@@ -1,5 +1,7 @@
 import { supabase } from '../lib/supabase';
 import {
+  ExpiredListRequest,
+  ExpiredListRow,
   ExpiredRequest,
   ExpiredRow,
   MedicineRequest,
@@ -121,6 +123,28 @@ function isDraftDbRow(row: DbRequestRow): boolean {
   );
 }
 
+function isExpiredListDbRow(row: DbRequestRow): boolean {
+  if (
+    row.id.startsWith('expl-') ||
+    row.id.startsWith('drf-expl-') ||
+    row.ref_no.startsWith('EXPL-') ||
+    row.ref_no.startsWith('DRF-EXPL-')
+  ) {
+    return true;
+  }
+  if (Array.isArray(row.items) && row.items.length > 0) {
+    const first = row.items[0];
+    if (
+      typeof first === 'object' &&
+      first !== null &&
+      ('expiredQty' in first || 'mrp' in first)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function mapDbRequest(row: DbRequestRow): MedicineRequest {
   const isDraft = isDraftDbRow(row);
   const base = {
@@ -148,6 +172,16 @@ function mapDbRequest(row: DbRequestRow): MedicineRequest {
     return req;
   }
 
+  if (isExpiredListDbRow(row)) {
+    const expl: ExpiredListRequest = {
+      ...base,
+      type: 'expired_list',
+      companyName: row.company_name || '',
+      items: Array.isArray(row.items) ? (row.items as ExpiredListRow[]) : [],
+    };
+    return expl;
+  }
+
   const exp: ExpiredRequest = {
     ...base,
     type: 'expired',
@@ -159,15 +193,16 @@ function mapDbRequest(row: DbRequestRow): MedicineRequest {
 
 function mapRequestToDb(req: MedicineRequest): DbRequestRow {
   const dbStatus: DbRequestRow['status'] = req.status === 'draft' ? 'pending' : req.status;
+  const dbType: DbRequestRow['type'] = req.type === 'requisition' ? 'requisition' : 'expired';
   return {
     id: req.id,
     ref_no: req.refNo,
-    type: req.type,
+    type: dbType,
     status: dbStatus,
     staff_id: req.staffId,
     staff_name: req.staffName,
     staff_signature: sanitizeImageDataUrl(req.staffSignature) || null,
-    company_name: req.type === 'expired' ? req.companyName : null,
+    company_name: req.type === 'expired' || req.type === 'expired_list' ? req.companyName : null,
     date: req.date,
     submitted_at: req.submittedAt,
     items: req.items,
@@ -294,10 +329,11 @@ export async function insertRequestWithUniqueRefNo(
   }
 
   const usedRefNos = new Set<string>();
+  const dbType: DbRequestRow['type'] = req.type === 'requisition' ? 'requisition' : 'expired';
   const { data: existingRows, error: fetchError } = await supabase
     .from('mh_requests')
     .select('ref_no')
-    .eq('type', req.type);
+    .eq('type', dbType);
 
   if (fetchError) {
     return { ok: false, error: fetchError.message, code: fetchError.code };
@@ -342,13 +378,14 @@ export async function upsertDraftInSupabase(
 ): Promise<ServiceResult<MedicineRequest>> {
   if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
 
+  const dbType: DbRequestRow['type'] = draft.type === 'requisition' ? 'requisition' : 'expired';
   const basePayload = {
-    type: draft.type,
+    type: dbType,
     status: 'rejected' as const,
     staff_id: draft.staffId,
     staff_name: draft.staffName,
     staff_signature: sanitizeImageDataUrl(draft.staffSignature) || null,
-    company_name: draft.type === 'expired' ? draft.companyName : null,
+    company_name: draft.type === 'expired' || draft.type === 'expired_list' ? draft.companyName : null,
     date: draft.date,
     submitted_at: draft.submittedAt,
     items: draft.items,
@@ -488,7 +525,10 @@ export async function resubmitRequestInSupabase(
       submitted_at: cleanReq.submittedAt,
       staff_name: cleanReq.staffName,
       staff_signature: sanitizeImageDataUrl(cleanReq.staffSignature) || null,
-      company_name: cleanReq.type === 'expired' ? cleanReq.companyName : null,
+      company_name:
+        cleanReq.type === 'expired' || cleanReq.type === 'expired_list'
+          ? cleanReq.companyName
+          : null,
       items: cleanReq.items,
       approved_by_id: null,
       approved_by_name: null,
