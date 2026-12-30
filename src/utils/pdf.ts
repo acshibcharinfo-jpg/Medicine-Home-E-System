@@ -15,6 +15,32 @@ function waitForImages(container: HTMLElement): Promise<void> {
   ).then(() => undefined);
 }
 
+async function renderNodeToPng(node: HTMLElement): Promise<string> {
+  try {
+    return await toPng(node, {
+      pixelRatio: 2,
+      backgroundColor: '#FFFFFF',
+      cacheBust: false,
+    });
+  } catch {
+    return await toPng(node, {
+      pixelRatio: 2,
+      backgroundColor: '#FFFFFF',
+      skipFonts: true,
+      cacheBust: false,
+    });
+  }
+}
+
+function loadImageElement(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to load rendered image for PDF.'));
+    img.src = dataUrl;
+  });
+}
+
 export async function downloadElementAsPdf(
   element: HTMLElement,
   fileName: string
@@ -23,30 +49,6 @@ export async function downloadElementAsPdf(
 
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]+/g, '-');
   const finalName = safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`;
-
-  let dataUrl: string;
-  try {
-    dataUrl = await toPng(element, {
-      pixelRatio: 2,
-      backgroundColor: '#FFFFFF',
-      cacheBust: false,
-    });
-  } catch {
-    // Fallback if cross-origin webfont CSS rules block serialization
-    dataUrl = await toPng(element, {
-      pixelRatio: 2,
-      backgroundColor: '#FFFFFF',
-      skipFonts: true,
-      cacheBust: false,
-    });
-  }
-
-  const img = new Image();
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error('Failed to load rendered image for PDF.'));
-    img.src = dataUrl;
-  });
 
   const pdf = new jsPDF({
     orientation: 'portrait',
@@ -60,6 +62,32 @@ export async function downloadElementAsPdf(
   const usableWidth = pageWidth - margin * 2;
   const usableHeight = pageHeight - margin * 2;
 
+  const pageNodes = Array.from(element.querySelectorAll<HTMLElement>('.pdf-page'));
+
+  if (pageNodes.length > 0) {
+    for (let i = 0; i < pageNodes.length; i += 1) {
+      const dataUrl = await renderNodeToPng(pageNodes[i]);
+      const img = await loadImageElement(dataUrl);
+      const imgHeightMm = (img.height * usableWidth) / img.width;
+
+      if (i > 0) pdf.addPage();
+
+      if (imgHeightMm <= usableHeight) {
+        pdf.addImage(dataUrl, 'PNG', margin, margin, usableWidth, imgHeightMm);
+      } else {
+        const scale = usableHeight / imgHeightMm;
+        const fitWidth = usableWidth * scale;
+        const offsetX = margin + (usableWidth - fitWidth) / 2;
+        pdf.addImage(dataUrl, 'PNG', offsetX, margin, fitWidth, usableHeight);
+      }
+    }
+
+    pdf.save(finalName);
+    return;
+  }
+
+  const dataUrl = await renderNodeToPng(element);
+  const img = await loadImageElement(dataUrl);
   const imgHeightMm = (img.height * usableWidth) / img.width;
 
   if (imgHeightMm <= usableHeight) {

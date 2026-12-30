@@ -75,6 +75,15 @@
     display: block !important;
   }
 
+  .pdf-page-stack {
+    display: block !important;
+  }
+
+  .pdf-page:not(:last-child) {
+    page-break-after: always;
+    break-after: page;
+  }
+
   .print-sheet {
     box-shadow: none !important;
     border: none !important;
