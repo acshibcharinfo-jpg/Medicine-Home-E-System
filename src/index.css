@@ -53,7 +53,7 @@
 
 @page {
   size: A4 portrait;
-  margin: 12mm;
+  margin: 6mm;
 }
 
 @media print {
@@ -79,18 +79,25 @@
     display: block !important;
   }
 
-  .pdf-page:not(:last-child) {
-    page-break-after: always;
-    break-after: page;
-  }
-
-  .print-sheet {
+  .pdf-page {
     box-shadow: none !important;
     border: none !important;
-    padding: 0 !important;
+    border-radius: 0 !important;
+    padding: 6mm !important;
     margin: 0 !important;
     max-width: 100% !important;
     width: 100% !important;
+    min-height: 280mm !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .pdf-page:not(:last-child) {
+    page-break-after: always;
+    break-after: page;
   }
 
   .print-table-wrap {

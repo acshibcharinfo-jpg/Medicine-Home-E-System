@@ -65,8 +65,8 @@ export function PrintableFormDocument({
         return (
           <article
             key={pageIndex}
-            className={`pdf-page print-sheet font-['Times_New_Roman',Times,serif] bg-white text-black w-full max-w-[820px] mx-auto rounded-lg ${
-              forExport ? 'p-6 sm:p-8 overflow-visible' : 'p-6 sm:p-10'
+            className={`pdf-page print-sheet font-['Times_New_Roman',Times,serif] bg-white text-black w-full max-w-[820px] mx-auto rounded-lg flex flex-col ${
+              forExport ? 'p-8 min-h-[1176px] overflow-visible' : 'p-6 sm:p-10 sm:min-h-[1080px]'
             }`}
           >
             <FormHeader />
@@ -443,7 +443,7 @@ export function PrintableFormDocument({
             </div>
 
             {totalPages > 1 && (
-              <div className="mt-4 text-right">
+              <div className="mt-auto pt-4 text-right">
                 <span className="text-[11px] font-medium text-black tabular-nums">
                   Page {pageIndex + 1} of {totalPages}
                 </span>

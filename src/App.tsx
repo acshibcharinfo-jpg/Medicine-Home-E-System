@@ -55,12 +55,13 @@ export default function App() {
   const [sessionUserId, setSessionUserId] = useState<string | null>(() => loadSessionUserId());
 
   const [preview, setPreview] = useState<PreviewState | null>(null);
-  const [printTarget, setPrintTarget] = useState<MedicineRequest | null>(null);
+  const [printJob, setPrintJob] = useState<{ request: MedicineRequest; nonce: number } | null>(null);
   const [downloadTarget, setDownloadTarget] = useState<MedicineRequest | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const printTimerRef = useRef<number | null>(null);
   const syncInFlightRef = useRef(false);
   const syncEpochRef = useRef(0);
+  const printRef = useRef<HTMLDivElement>(null);
   const downloadRef = useRef<HTMLDivElement>(null);
 
   const currentUser = useMemo(() => {
@@ -351,7 +352,7 @@ export default function App() {
     setDrafts([]);
     setCompanies(fresh.companies);
     setPreview(null);
-    setPrintTarget(null);
+    setPrintJob(null);
     if (isSupabaseConfigured) {
       void resetSystemInSupabase(fresh.users, fresh.companies).then((res) => {
         if (!res.ok) {
@@ -448,7 +449,7 @@ export default function App() {
         return next;
       });
       setPreview((prev) => (prev?.request.id === draftId ? null : prev));
-      setPrintTarget((prev) => (prev?.id === draftId ? null : prev));
+      setPrintJob((prev) => (prev?.request.id === draftId ? null : prev));
       setDownloadTarget((prev) => (prev?.id === draftId ? null : prev));
     },
     [notify]
@@ -536,7 +537,7 @@ export default function App() {
         })
       );
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
-      setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
+      setPrintJob((prev) => (prev?.request.id === requestId ? null : prev));
       setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
 
       if (target) {
@@ -594,7 +595,7 @@ export default function App() {
       syncEpochRef.current += 1;
       setRequests((prev) => prev.filter((r) => r.id !== requestId));
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
-      setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
+      setPrintJob((prev) => (prev?.request.id === requestId ? null : prev));
       setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
       if (target) {
         notify('info', `Rejected and permanently deleted ${target.refNo}.`);
@@ -617,7 +618,7 @@ export default function App() {
       syncEpochRef.current += 1;
       setRequests((prev) => prev.filter((r) => r.id !== requestId));
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
-      setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
+      setPrintJob((prev) => (prev?.request.id === requestId ? null : prev));
       setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
       if (target) {
         notify('info', `Permanently deleted ${target.refNo}.`);
@@ -641,7 +642,7 @@ export default function App() {
       syncEpochRef.current += 1;
       setRequests((prev) => prev.filter((r) => r.id !== requestId));
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
-      setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
+      setPrintJob((prev) => (prev?.request.id === requestId ? null : prev));
       setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
       notify('info', `Permanently deleted ${target.refNo}.`);
     },
@@ -649,14 +650,43 @@ export default function App() {
   );
 
   const handlePrintRequest = useCallback((req: MedicineRequest) => {
-    setPrintTarget(req);
-    if (printTimerRef.current !== null) {
-      window.clearTimeout(printTimerRef.current);
-    }
-    printTimerRef.current = window.setTimeout(() => {
-      window.print();
-    }, 120);
+    setPrintJob((prev) => ({ request: req, nonce: (prev?.nonce ?? 0) + 1 }));
   }, []);
+
+  useEffect(() => {
+    if (!printJob) return;
+    let cancelled = false;
+    const rafId = window.requestAnimationFrame(() => {
+      const node = printRef.current;
+      if (!node || cancelled) return;
+      const imgs = Array.from(node.querySelectorAll('img'));
+      const waitImgs = Promise.all(
+        imgs.map((img) =>
+          img.complete
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                img.addEventListener('load', () => resolve(), { once: true });
+                img.addEventListener('error', () => resolve(), { once: true });
+              })
+        )
+      );
+      void waitImgs.then(() => {
+        if (cancelled) return;
+        if (printTimerRef.current !== null) {
+          window.clearTimeout(printTimerRef.current);
+        }
+        printTimerRef.current = window.setTimeout(() => {
+          if (!cancelled) {
+            window.print();
+          }
+        }, 80);
+      });
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [printJob]);
 
   const handleDownloadRequest = useCallback(
     (req: MedicineRequest) => {
@@ -700,17 +730,17 @@ export default function App() {
   return (
     <>
       {/* Dedicated A4 Print Container — hidden on screen, sole content on print */}
-      <div className="print-only" aria-hidden="true">
-        {printTarget && (
+      <div ref={printRef} className="print-only" aria-hidden="true">
+        {printJob && (
           <PrintableFormDocument
-            request={printTarget}
+            request={printJob.request}
             forExport
             staffSignatureFallback={
-              users.find((u) => u.id === printTarget.staffId)?.signatureDataUrl
+              users.find((u) => u.id === printJob.request.staffId)?.signatureDataUrl
             }
             managerSignatureFallback={
-              printTarget.approvedById
-                ? users.find((u) => u.id === printTarget.approvedById)?.signatureDataUrl
+              printJob.request.approvedById
+                ? users.find((u) => u.id === printJob.request.approvedById)?.signatureDataUrl
                 : undefined
             }
           />
