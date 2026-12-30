@@ -35,6 +35,8 @@ export function PrintableFormDocument({
     request.type === 'expired_list'
       ? request.items.reduce((sum, item) => sum + parseMrpNumber(item.mrp), 0)
       : 0;
+  const expiredListDiscount = Math.round(expiredListTotalMrp * 0.21 * 100) / 100;
+  const expiredListNetTotal = Math.round((expiredListTotalMrp - expiredListDiscount) * 100) / 100;
 
   return (
     <article className="print-sheet font-['Times_New_Roman',Times,serif] bg-white text-black w-full max-w-[820px] mx-auto p-6 sm:p-10 rounded-lg">
@@ -201,6 +203,28 @@ export function PrintableFormDocument({
                 </td>
                 <td className="border border-black px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">
                   {formatMrpNumber(expiredListTotalMrp)} TAKA
+                </td>
+              </tr>
+              <tr>
+                <td
+                  colSpan={3}
+                  className="border border-black px-3 py-1.5 text-right font-semibold"
+                >
+                  Discount (21%)
+                </td>
+                <td className="border border-black px-3 py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">
+                  - {formatMrpNumber(expiredListDiscount)} TAKA
+                </td>
+              </tr>
+              <tr className="bg-[#F5F5F5]">
+                <td
+                  colSpan={3}
+                  className="border border-black px-3 py-2 text-right font-bold"
+                >
+                  Total Amount
+                </td>
+                <td className="border border-black px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">
+                  {formatMrpNumber(expiredListNetTotal)} TAKA
                 </td>
               </tr>
             </tbody>

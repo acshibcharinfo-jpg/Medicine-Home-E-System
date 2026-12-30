@@ -248,6 +248,16 @@ export function EmployeePanel({
     [explRows]
   );
 
+  const explDiscountAmount = useMemo(
+    () => Math.round(explTotalMrp * 0.21 * 100) / 100,
+    [explTotalMrp]
+  );
+
+  const explNetTotal = useMemo(
+    () => Math.round((explTotalMrp - explDiscountAmount) * 100) / 100,
+    [explTotalMrp, explDiscountAmount]
+  );
+
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
     return myRequests.filter((r) => {
@@ -2084,6 +2094,24 @@ export function EmployeePanel({
                   </td>
                   <td className="px-2 py-2.5" />
                 </tr>
+                <tr className="bg-white border-t border-[#DCE3E0] text-[#2C3E37] text-sm">
+                  <td colSpan={3} className="border-r border-[#C5D1CC] px-3 py-2 text-right font-medium">
+                    Discount (21%)
+                  </td>
+                  <td className="border-r border-[#C5D1CC] px-3 py-2 text-right font-semibold tabular-nums text-[#B91C1C] whitespace-nowrap">
+                    - {formatMrpNumber(explDiscountAmount)} TAKA
+                  </td>
+                  <td className="px-2 py-2" />
+                </tr>
+                <tr className="bg-[#E5F3EE] border-t border-[#C5D1CC] text-[#0B3B2E] font-bold text-sm">
+                  <td colSpan={3} className="border-r border-[#C5D1CC] px-3 py-2.5 text-right">
+                    Total Amount
+                  </td>
+                  <td className="border-r border-[#C5D1CC] px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                    {formatMrpNumber(explNetTotal)} TAKA
+                  </td>
+                  <td className="px-2 py-2.5" />
+                </tr>
               </tfoot>
             </table>
           </div>
@@ -2100,7 +2128,9 @@ export function EmployeePanel({
             <p className="text-xs text-[#556A62] tabular-nums">
               {explRows.filter((r) => r.productName.trim()).length} filled · Total Expired Qty:{' '}
               <strong className="text-[#0F1D18]">{explTotalQty}</strong> · Total MRP:{' '}
-              <strong className="text-[#0F1D18]">{formatMrpNumber(explTotalMrp)} TAKA</strong>
+              <strong className="text-[#0F1D18]">{formatMrpNumber(explTotalMrp)} TAKA</strong> · Discount (21%):{' '}
+              <strong className="text-[#B91C1C]">{formatMrpNumber(explDiscountAmount)} TAKA</strong> · Total Amount:{' '}
+              <strong className="text-[#0B3B2E]">{formatMrpNumber(explNetTotal)} TAKA</strong>
             </p>
           </div>
 
