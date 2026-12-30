@@ -141,7 +141,11 @@ export function AppShell({
           >
             <div className="h-16 px-4 flex items-center justify-between border-b border-[#DCE3E0]">
               <div className="flex items-center gap-2.5">
-                <BrandEmblem className="w-8 h-8 shrink-0" />
+                <img
+                  src="/assets/aistudio/1__1__61e499bf.png"
+                  alt="Medicine Home Logo"
+                  className="w-8 h-8 shrink-0 object-contain"
+                />
                 <span className="text-base font-bold text-[#0B3B2E]">{BRAND_INFO.name}</span>
               </div>
               <button
