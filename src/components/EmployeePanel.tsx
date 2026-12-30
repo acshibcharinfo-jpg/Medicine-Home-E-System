@@ -40,6 +40,7 @@ import {
   generateRefNo,
   getFormTypeTitle,
   getTodayISO,
+  isDrugInternationalCompany,
   parseMrpNumber,
 } from '../utils/storage';
 import { AppShell, NavItem } from './AppShell';
@@ -172,6 +173,7 @@ export function EmployeePanel({
 
   // Expired List (Company + Expired Qty + MRP) form state
   const [explCompany, setExplCompany] = useState<string>('');
+  const [explDiscountInput, setExplDiscountInput] = useState<string>('');
   const [explCustomCompany, setExplCustomCompany] = useState<string>('');
   const [showExplCustomCompany, setShowExplCustomCompany] = useState(false);
   const [explDate, setExplDate] = useState<string>(getTodayISO());
@@ -248,9 +250,20 @@ export function EmployeePanel({
     [explRows]
   );
 
+  const isExplDrugIntl = useMemo(() => isDrugInternationalCompany(explCompany), [explCompany]);
+
+  const explDiscountRate = useMemo(() => {
+    if (isExplDrugIntl) return 21;
+    const trimmed = explDiscountInput.trim();
+    if (!trimmed) return 0;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0) return 0;
+    return Math.min(parsed, 100);
+  }, [isExplDrugIntl, explDiscountInput]);
+
   const explDiscountAmount = useMemo(
-    () => Math.round(explTotalMrp * 0.21 * 100) / 100,
-    [explTotalMrp]
+    () => Math.round(explTotalMrp * (explDiscountRate / 100) * 100) / 100,
+    [explTotalMrp, explDiscountRate]
   );
 
   const explNetTotal = useMemo(
@@ -702,7 +715,15 @@ export function EmployeePanel({
       setEditingReqDraftId(draft.id);
       setActiveTab('requisition');
     } else if (draft.type === 'expired_list') {
-      setExplCompany(draft.companyName || '');
+      const nextCompany = draft.companyName || '';
+      setExplCompany(nextCompany);
+      setExplDiscountInput(
+        isDrugInternationalCompany(nextCompany)
+          ? '21'
+          : typeof draft.discountPercent === 'number' && Number.isFinite(draft.discountPercent)
+            ? String(draft.discountPercent)
+            : ''
+      );
       setExplDate(draft.date || getTodayISO());
       setExplRows(
         draft.items.length > 0
@@ -767,7 +788,15 @@ export function EmployeePanel({
       setEditingRejectedReqId(req.id);
       setActiveTab('requisition');
     } else if (req.type === 'expired_list') {
-      setExplCompany(req.companyName || '');
+      const nextCompany = req.companyName || '';
+      setExplCompany(nextCompany);
+      setExplDiscountInput(
+        isDrugInternationalCompany(nextCompany)
+          ? '21'
+          : typeof req.discountPercent === 'number' && Number.isFinite(req.discountPercent)
+            ? String(req.discountPercent)
+            : ''
+      );
       setExplDate(req.date || getTodayISO());
       setExplRows(
         req.items.length > 0
@@ -944,11 +973,20 @@ export function EmployeePanel({
     });
   }
 
+  function handleExplCompanyChange(nextCompany: string) {
+    setExplCompany(nextCompany);
+    if (isDrugInternationalCompany(nextCompany)) {
+      setExplDiscountInput('21');
+    } else {
+      setExplDiscountInput('');
+    }
+  }
+
   function handleSaveExplCustomCompany() {
     const trimmed = explCustomCompany.trim();
     if (!trimmed) return;
     onAddCompany(trimmed);
-    setExplCompany(trimmed);
+    handleExplCompanyChange(trimmed);
     setExplCustomCompany('');
     setShowExplCustomCompany(false);
     onNotify('info', `Added "${trimmed}" to company list.`);
@@ -956,6 +994,7 @@ export function EmployeePanel({
 
   function resetExplForm() {
     setExplCompany('');
+    setExplDiscountInput('');
     setExplCustomCompany('');
     setShowExplCustomCompany(false);
     setExplDate(getTodayISO());
@@ -996,8 +1035,19 @@ export function EmployeePanel({
       sl: idx + 1,
       productName: r.productName.trim(),
       expiredQty: r.expiredQty.trim(),
-      mrp: r.mrp.trim(),
+      mrp: r.mrp.replace(/,/g, '').trim(),
     }));
+
+    const trimmedCompany = explCompany.trim();
+    const parsedDraftDiscount = Number(explDiscountInput.trim());
+    const draftDiscountPercent = isDrugInternationalCompany(trimmedCompany)
+      ? 21
+      : explDiscountInput.trim() &&
+          Number.isFinite(parsedDraftDiscount) &&
+          parsedDraftDiscount >= 0 &&
+          parsedDraftDiscount <= 100
+        ? Math.round(parsedDraftDiscount * 100) / 100
+        : undefined;
 
     const draft: ExpiredListRequest = {
       id: draftId,
@@ -1007,7 +1057,8 @@ export function EmployeePanel({
       staffId: currentUser.id,
       staffName: currentUser.fullName,
       staffSignature: currentUser.signatureDataUrl,
-      companyName: explCompany.trim(),
+      companyName: trimmedCompany,
+      discountPercent: draftDiscountPercent,
       date: explDate || getTodayISO(),
       submittedAt: new Date().toISOString(),
       items: rowsToSave,
@@ -1067,6 +1118,24 @@ export function EmployeePanel({
       return;
     }
 
+    const isDrugIntl = isDrugInternationalCompany(trimmedCompany);
+    let finalDiscountPercent = 21;
+    if (!isDrugIntl) {
+      const trimmedDiscount = explDiscountInput.trim();
+      if (!trimmedDiscount) {
+        showExplError(
+          'Please enter the Discount (%) manually for this company (enter 0 if no discount).'
+        );
+        return;
+      }
+      const parsedDiscount = Number(trimmedDiscount);
+      if (!Number.isFinite(parsedDiscount) || parsedDiscount < 0 || parsedDiscount > 100) {
+        showExplError('Please enter a valid Discount percentage between 0 and 100.');
+        return;
+      }
+      finalDiscountPercent = Math.round(parsedDiscount * 100) / 100;
+    }
+
     const cleanedRows: ExpiredListRow[] = filled.map((r, idx) => ({
       ...r,
       sl: idx + 1,
@@ -1090,6 +1159,7 @@ export function EmployeePanel({
       staffName: currentUser.fullName,
       staffSignature: currentUser.signatureDataUrl,
       companyName: trimmedCompany,
+      discountPercent: finalDiscountPercent,
       date: explDate || getTodayISO(),
       submittedAt: new Date().toISOString(),
       items: cleanedRows,
@@ -1927,7 +1997,7 @@ export function EmployeePanel({
                 <select
                   id="expl-company"
                   value={explCompany}
-                  onChange={(e) => setExplCompany(e.target.value)}
+                  onChange={(e) => handleExplCompanyChange(e.target.value)}
                   className="h-9 px-3 text-sm font-medium bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:max-w-sm cursor-pointer"
                 >
                   <option value="">-- Select Company Name --</option>
@@ -2096,7 +2166,27 @@ export function EmployeePanel({
                 </tr>
                 <tr className="bg-white border-t border-[#DCE3E0] text-[#2C3E37] text-sm">
                   <td colSpan={3} className="border-r border-[#C5D1CC] px-3 py-2 text-right font-medium">
-                    Discount (21%)
+                    {isExplDrugIntl ? (
+                      <span>Discount (21%)</span>
+                    ) : (
+                      <span className="inline-flex items-center justify-end gap-1.5">
+                        <label htmlFor="expl-discount-input">Discount</label>
+                        <span className="inline-flex items-center gap-1">
+                          <input
+                            id="expl-discount-input"
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="any"
+                            value={explDiscountInput}
+                            onChange={(e) => setExplDiscountInput(e.target.value)}
+                            placeholder="0"
+                            className="w-16 h-7 px-1.5 text-xs font-semibold text-right bg-white border border-[#C5D1CC] rounded text-[#0F1D18] focus:border-[#0B6B53] outline-none tabular-nums"
+                          />
+                          <span>%</span>
+                        </span>
+                      </span>
+                    )}
                   </td>
                   <td className="border-r border-[#C5D1CC] px-3 py-2 text-right font-semibold tabular-nums text-[#B91C1C] whitespace-nowrap">
                     - {formatMrpNumber(explDiscountAmount)} TAKA
@@ -2128,7 +2218,7 @@ export function EmployeePanel({
             <p className="text-xs text-[#556A62] tabular-nums">
               {explRows.filter((r) => r.productName.trim()).length} filled · Total Expired Qty:{' '}
               <strong className="text-[#0F1D18]">{explTotalQty}</strong> · Total MRP:{' '}
-              <strong className="text-[#0F1D18]">{formatMrpNumber(explTotalMrp)} TAKA</strong> · Discount (21%):{' '}
+              <strong className="text-[#0F1D18]">{formatMrpNumber(explTotalMrp)} TAKA</strong> · Discount ({formatMrpNumber(explDiscountRate)}%):{' '}
               <strong className="text-[#B91C1C]">{formatMrpNumber(explDiscountAmount)} TAKA</strong> · Total Amount:{' '}
               <strong className="text-[#0B3B2E]">{formatMrpNumber(explNetTotal)} TAKA</strong>
             </p>

@@ -11,7 +11,11 @@ import {
   UserRole,
 } from '../types';
 
-import { generateDraftRefNoFromList, generateRefNoFromList } from '../utils/storage';
+import {
+  generateDraftRefNoFromList,
+  generateRefNoFromList,
+  isDrugInternationalCompany,
+} from '../utils/storage';
 
 const DRAFT_SENTINEL = '__DRAFT__';
 
@@ -145,6 +149,20 @@ function isExpiredListDbRow(row: DbRequestRow): boolean {
   return false;
 }
 
+function serializeRequestItemsForDb(req: MedicineRequest): unknown {
+  if (req.type !== 'expired_list') return req.items;
+  const discount =
+    isDrugInternationalCompany(req.companyName)
+      ? 21
+      : typeof req.discountPercent === 'number' && Number.isFinite(req.discountPercent)
+        ? req.discountPercent
+        : undefined;
+  if (discount === undefined) return req.items;
+  return req.items.map((item, idx) =>
+    idx === 0 ? { ...item, discountPercent: discount } : item
+  );
+}
+
 function mapDbRequest(row: DbRequestRow): MedicineRequest {
   const isDraft = isDraftDbRow(row);
   const base = {
@@ -173,11 +191,30 @@ function mapDbRequest(row: DbRequestRow): MedicineRequest {
   }
 
   if (isExpiredListDbRow(row)) {
+    const companyName = row.company_name || '';
+    const rawItems = Array.isArray(row.items)
+      ? (row.items as (ExpiredListRow & { discountPercent?: unknown })[])
+      : [];
+    const firstDiscount = rawItems[0]?.discountPercent;
+    const parsedDiscount =
+      isDrugInternationalCompany(companyName)
+        ? 21
+        : typeof firstDiscount === 'number' && Number.isFinite(firstDiscount)
+          ? firstDiscount
+          : undefined;
+    const cleanedItems: ExpiredListRow[] = rawItems.map((item) => ({
+      id: item.id,
+      sl: item.sl,
+      productName: item.productName,
+      expiredQty: item.expiredQty,
+      mrp: item.mrp,
+    }));
     const expl: ExpiredListRequest = {
       ...base,
       type: 'expired_list',
-      companyName: row.company_name || '',
-      items: Array.isArray(row.items) ? (row.items as ExpiredListRow[]) : [],
+      companyName,
+      discountPercent: parsedDiscount,
+      items: cleanedItems,
     };
     return expl;
   }
@@ -205,7 +242,7 @@ function mapRequestToDb(req: MedicineRequest): DbRequestRow {
     company_name: req.type === 'expired' || req.type === 'expired_list' ? req.companyName : null,
     date: req.date,
     submitted_at: req.submittedAt,
-    items: req.items,
+    items: serializeRequestItemsForDb(req),
     approved_by_id: req.approvedById || null,
     approved_by_name: req.approvedByName || null,
     approved_by_signature: sanitizeImageDataUrl(req.approvedBySignature) || null,
@@ -388,7 +425,7 @@ export async function upsertDraftInSupabase(
     company_name: draft.type === 'expired' || draft.type === 'expired_list' ? draft.companyName : null,
     date: draft.date,
     submitted_at: draft.submittedAt,
-    items: draft.items,
+    items: serializeRequestItemsForDb(draft),
     approved_by_id: DRAFT_SENTINEL,
     approved_by_name: null,
     approved_by_signature: null,
@@ -529,7 +566,7 @@ export async function resubmitRequestInSupabase(
         cleanReq.type === 'expired' || cleanReq.type === 'expired_list'
           ? cleanReq.companyName
           : null,
-      items: cleanReq.items,
+      items: serializeRequestItemsForDb(cleanReq),
       approved_by_id: null,
       approved_by_name: null,
       approved_by_signature: null,

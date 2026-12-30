@@ -4,6 +4,7 @@ import {
   formatMrpNumber,
   formatTimestamp,
   getFormTypeTitle,
+  isDrugInternationalCompany,
   parseMrpNumber,
 } from '../utils/storage';
 import { FormHeader } from './FormHeader';
@@ -35,7 +36,18 @@ export function PrintableFormDocument({
     request.type === 'expired_list'
       ? request.items.reduce((sum, item) => sum + parseMrpNumber(item.mrp), 0)
       : 0;
-  const expiredListDiscount = Math.round(expiredListTotalMrp * 0.21 * 100) / 100;
+  const expiredListDiscountPercent =
+    request.type === 'expired_list'
+      ? isDrugInternationalCompany(request.companyName)
+        ? 21
+        : typeof request.discountPercent === 'number' &&
+            Number.isFinite(request.discountPercent) &&
+            request.discountPercent >= 0
+          ? Math.min(request.discountPercent, 100)
+          : 0
+      : 0;
+  const expiredListDiscount =
+    Math.round(expiredListTotalMrp * (expiredListDiscountPercent / 100) * 100) / 100;
   const expiredListNetTotal = Math.round((expiredListTotalMrp - expiredListDiscount) * 100) / 100;
 
   return (
@@ -210,7 +222,7 @@ export function PrintableFormDocument({
                   colSpan={3}
                   className="border border-black px-3 py-1.5 text-right font-semibold"
                 >
-                  Discount (21%)
+                  Discount ({formatMrpNumber(expiredListDiscountPercent)}%)
                 </td>
                 <td className="border border-black px-3 py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">
                   - {formatMrpNumber(expiredListDiscount)} TAKA

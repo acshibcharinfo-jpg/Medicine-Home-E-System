@@ -99,6 +99,7 @@ export interface ExpiredListRequest {
   staffName: string;
   staffSignature?: string;
   companyName: string;
+  discountPercent?: number;
   date: string; // YYYY-MM-DD
   submittedAt: string; // ISO string
   items: ExpiredListRow[];

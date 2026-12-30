@@ -507,6 +507,11 @@ export function parseMrpNumber(value: string | number | undefined): number {
   return Number.isFinite(num) ? num : 0;
 }
 
+export function isDrugInternationalCompany(companyName: string | undefined | null): boolean {
+  if (!companyName) return false;
+  return companyName.trim().toLowerCase() === 'drug international ltd.';
+}
+
 export function formatMrpNumber(value: number): string {
   if (!Number.isFinite(value)) return '0';
   const rounded = Math.round(value * 100) / 100;
