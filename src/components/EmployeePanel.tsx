@@ -729,14 +729,13 @@ export function EmployeePanel({
                       <th className="px-4 py-3">Form</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3 text-right">Items</th>
-                      <th className="px-4 py-3">Status</th>
                       <th className="px-4 py-3 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E9EFEC]">
                     {myRequests.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="px-4 py-10 text-center text-sm text-[#556A62]">
+                        <td colSpan={5} className="px-4 py-10 text-center text-sm text-[#556A62]">
                           You have not submitted any requests yet. Start with a Requisition or
                           Expired Medicine List above.
                         </td>
@@ -760,23 +759,6 @@ export function EmployeePanel({
                           </td>
                           <td className="px-4 py-3 text-right tabular-nums text-[#2C3E37]">
                             {req.items.length}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`text-xs font-semibold ${
-                                req.status === 'approved'
-                                  ? 'text-[#15803D]'
-                                  : req.status === 'rejected'
-                                    ? 'text-[#B91C1C]'
-                                    : 'text-[#B45309]'
-                              }`}
-                            >
-                              {req.status === 'approved'
-                                ? 'Approved'
-                                : req.status === 'rejected'
-                                  ? 'Rejected'
-                                  : 'Pending'}
-                            </span>
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="inline-flex items-center gap-1.5">
@@ -1529,7 +1511,6 @@ export function EmployeePanel({
                     <th className="px-4 py-3">Form Type</th>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3 text-right">Items</th>
-                    <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Approved By</th>
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
@@ -1537,7 +1518,7 @@ export function EmployeePanel({
                 <tbody className="divide-y divide-[#E9EFEC]">
                   {filteredHistory.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-sm text-[#556A62]">
+                      <td colSpan={6} className="px-4 py-12 text-center text-sm text-[#556A62]">
                         No forms found in this view.
                       </td>
                     </tr>
@@ -1562,23 +1543,6 @@ export function EmployeePanel({
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums text-[#2C3E37]">
                           {req.items.length}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`text-xs font-semibold ${
-                              req.status === 'approved'
-                                ? 'text-[#15803D]'
-                                : req.status === 'rejected'
-                                  ? 'text-[#B91C1C]'
-                                  : 'text-[#B45309]'
-                            }`}
-                          >
-                            {req.status === 'approved'
-                              ? 'Approved'
-                              : req.status === 'rejected'
-                                ? 'Rejected'
-                                : 'Pending'}
-                          </span>
                         </td>
                         <td className="px-4 py-3 text-xs text-[#2C3E37]">
                           {req.approvedByName || '—'}

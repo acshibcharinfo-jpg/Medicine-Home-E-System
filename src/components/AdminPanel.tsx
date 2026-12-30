@@ -817,14 +817,13 @@ export function AdminPanel({
                     <th className="px-4 py-3">Staff</th>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3 text-right">Items</th>
-                    <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E9EFEC]">
                   {filteredRequests.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-sm text-[#556A62]">
+                      <td colSpan={6} className="px-4 py-12 text-center text-sm text-[#556A62]">
                         No forms match your current filter.
                       </td>
                     </tr>
@@ -848,23 +847,6 @@ export function AdminPanel({
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums text-[#2C3E37]">
                           {req.items.length}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`text-xs font-semibold ${
-                              req.status === 'approved'
-                                ? 'text-[#15803D]'
-                                : req.status === 'rejected'
-                                  ? 'text-[#B91C1C]'
-                                  : 'text-[#B45309]'
-                            }`}
-                          >
-                            {req.status === 'approved'
-                              ? 'Approved'
-                              : req.status === 'rejected'
-                                ? 'Rejected'
-                                : 'Pending'}
-                          </span>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-1.5">

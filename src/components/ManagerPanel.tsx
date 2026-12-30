@@ -8,6 +8,7 @@ import {
   Download,
   Check,
   Settings,
+  Trash2,
 } from 'lucide-react';
 import { MedicineRequest, User } from '../types';
 import { formatDisplayDate, formatTimestamp } from '../utils/storage';
@@ -27,6 +28,7 @@ interface ManagerPanelProps {
   onPrintRequest: (req: MedicineRequest) => void;
   onDownloadRequest: (req: MedicineRequest) => void;
   onApproveRequest: (requestId: string) => void;
+  onDeleteRequest: (requestId: string) => Promise<void> | void;
 }
 
 export function ManagerPanel({
@@ -40,10 +42,13 @@ export function ManagerPanel({
   onPrintRequest,
   onDownloadRequest,
   onApproveRequest,
+  onDeleteRequest,
 }: ManagerPanelProps) {
   const [activeTab, setActiveTab] = useState<ManagerTab>('inbox');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'requisition' | 'expired'>('all');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const pendingRequests = useMemo(
     () => requests.filter((r) => r.status === 'pending'),
@@ -112,6 +117,7 @@ export function ManagerPanel({
       onSelectTab={(id) => {
         setActiveTab(id as ManagerTab);
         setSearch('');
+        setConfirmDeleteId(null);
       }}
       pageTitle={
         activeTab === 'inbox'
@@ -350,33 +356,72 @@ export function ManagerPanel({
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => onPreviewRequest(req, false)}
-                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0F1D18] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              View
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDownloadRequest(req)}
-                              title="Download PDF"
-                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded cursor-pointer"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              Download
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onPrintRequest(req)}
-                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#2C3E37] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              Print
-                            </button>
-                          </div>
+                          {confirmDeleteId === req.id ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={deletingId === req.id}
+                                onClick={async () => {
+                                  setDeletingId(req.id);
+                                  try {
+                                    await onDeleteRequest(req.id);
+                                    setConfirmDeleteId(null);
+                                  } finally {
+                                    setDeletingId(null);
+                                  }
+                                }}
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-60 rounded cursor-pointer whitespace-nowrap"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                {deletingId === req.id ? 'Deleting...' : 'Confirm Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingId === req.id}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="h-8 px-2 text-xs text-[#556A62] hover:text-[#0F1D18] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onPreviewRequest(req, false)}
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0F1D18] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDownloadRequest(req)}
+                                title="Download PDF"
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                Download
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onPrintRequest(req)}
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#2C3E37] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                Print
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(req.id)}
+                                title="Delete approved submission permanently"
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#B91C1C] bg-white border border-[#FCA5A5] hover:bg-[#FEF2F2] rounded cursor-pointer whitespace-nowrap"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))

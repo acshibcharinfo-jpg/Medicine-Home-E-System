@@ -476,6 +476,29 @@ export default function App() {
     [currentUser, requests, notify]
   );
 
+  const handleDeleteApprovedRequest = useCallback(
+    async (requestId: string) => {
+      if (!currentUser || currentUser.role !== 'manager') return;
+      const target = requests.find((r) => r.id === requestId);
+      if (isSupabaseConfigured) {
+        const res = await deleteRequestInSupabase(requestId);
+        if (!res.ok) {
+          notify('error', `Failed to delete approved form in Supabase: ${res.error}`);
+          return;
+        }
+      }
+      syncEpochRef.current += 1;
+      setRequests((prev) => prev.filter((r) => r.id !== requestId));
+      setPreview((prev) => (prev?.request.id === requestId ? null : prev));
+      setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
+      setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
+      if (target) {
+        notify('info', `Permanently deleted ${target.refNo}.`);
+      }
+    },
+    [currentUser, requests, notify]
+  );
+
   const handlePrintRequest = useCallback((req: MedicineRequest) => {
     setPrintTarget(req);
     if (printTimerRef.current !== null) {
@@ -619,6 +642,7 @@ export default function App() {
             onPrintRequest={handlePrintRequest}
             onDownloadRequest={handleDownloadRequest}
             onApproveRequest={handleApproveRequest}
+            onDeleteRequest={handleDeleteApprovedRequest}
           />
         )}
       </div>
@@ -645,6 +669,7 @@ export default function App() {
             onDownload={handleDownloadRequest}
             onApprove={handleApproveRequest}
             onReject={handleRejectRequest}
+            onDelete={handleDeleteApprovedRequest}
           />
         );
       })()}

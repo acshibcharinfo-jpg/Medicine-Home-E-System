@@ -14,6 +14,7 @@ interface FormPreviewModalProps {
   onDownload?: (request: MedicineRequest) => void;
   onApprove?: (requestId: string) => void;
   onReject?: (requestId: string) => void;
+  onDelete?: (requestId: string) => Promise<void> | void;
 }
 
 export function FormPreviewModal({
@@ -27,10 +28,15 @@ export function FormPreviewModal({
   onDownload,
   onApprove,
   onReject,
+  onDelete,
 }: FormPreviewModalProps) {
   const [confirmReject, setConfirmReject] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const showManagerActions = canReview && currentUser.role === 'manager' && request.status === 'pending';
+  const showManagerApprovedDelete =
+    currentUser.role === 'manager' && request.status === 'approved' && Boolean(onDelete);
   const canDownload =
     Boolean(onDownload) &&
     (currentUser.role === 'manager' || currentUser.role === 'admin' || request.status === 'approved');
@@ -40,6 +46,18 @@ export function FormPreviewModal({
     onReject(request.id);
     setConfirmReject(false);
     onClose();
+  }
+
+  async function handleConfirmDeleteApproved() {
+    if (!onDelete || deleting) return;
+    setDeleting(true);
+    try {
+      await onDelete(request.id);
+      setConfirmDelete(false);
+      onClose();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -164,6 +182,52 @@ export function FormPreviewModal({
                     Approve &amp; Sign
                   </button>
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Manager Approved Deletion Bar */}
+        {showManagerApprovedDelete && (
+          <div className="bg-white border-t border-[#DCE3E0] px-4 sm:px-6 py-4">
+            {confirmDelete ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs font-medium text-[#991B1B]">
+                  Are you sure you want to permanently delete this approved submission? This cannot be undone.
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => setConfirmDelete(false)}
+                    className="h-9 px-4 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] rounded-md hover:bg-[#F6F8F7] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={handleConfirmDeleteApproved}
+                    className="h-9 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-60 rounded-md cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {deleting ? 'Deleting...' : 'Delete Permanently'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-[#556A62]">
+                  Manager control: permanently remove this approved submission from the archive.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="h-9 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#B91C1C] bg-white border border-[#FCA5A5] hover:bg-[#FEF2F2] rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete Submission
+                </button>
               </div>
             )}
           </div>

@@ -45,27 +45,6 @@ export function PrintableFormDocument({
           </div>
           <p className="text-xs text-[#556A62] mt-1.5 tabular-nums">
             Ref: {request.refNo}
-            <span className="mx-2 text-[#9AAEA6]">·</span>
-            Status:{' '}
-            <span
-              className={
-                request.status === 'approved'
-                  ? 'text-[#15803D] font-semibold'
-                  : request.status === 'rejected'
-                    ? 'text-[#B91C1C] font-semibold'
-                    : request.status === 'draft'
-                      ? 'text-[#556A62] font-semibold'
-                      : 'text-[#B45309] font-semibold'
-              }
-            >
-              {request.status === 'approved'
-                ? 'Approved'
-                : request.status === 'rejected'
-                  ? 'Rejected'
-                  : request.status === 'draft'
-                    ? 'Draft'
-                    : 'Pending Approval'}
-            </span>
           </p>
         </div>
         <div className="text-sm text-[#2C3E37] tabular-nums text-right shrink-0 whitespace-nowrap">
