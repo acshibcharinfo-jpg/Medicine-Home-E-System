@@ -345,6 +345,47 @@ export async function updateRequestStatusInSupabase(
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
+export async function resubmitRequestInSupabase(
+  req: MedicineRequest
+): Promise<ServiceResult<MedicineRequest>> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+  if (req.status === 'draft') {
+    return { ok: false, error: 'Draft requests cannot be resubmitted directly.' };
+  }
+  const cleanReq: MedicineRequest = {
+    ...req,
+    status: 'pending',
+    approvedById: undefined,
+    approvedByName: undefined,
+    approvedBySignature: undefined,
+    reviewedAt: undefined,
+    rejectionReason: undefined,
+  } as MedicineRequest;
+
+  const { error } = await supabase
+    .from('mh_requests')
+    .update({
+      status: 'pending',
+      date: cleanReq.date,
+      submitted_at: cleanReq.submittedAt,
+      staff_name: cleanReq.staffName,
+      staff_signature: sanitizeImageDataUrl(cleanReq.staffSignature) || null,
+      company_name: cleanReq.type === 'expired' ? cleanReq.companyName : null,
+      items: cleanReq.items,
+      approved_by_id: null,
+      approved_by_name: null,
+      approved_by_signature: null,
+      reviewed_at: null,
+      rejection_reason: null,
+    })
+    .eq('id', cleanReq.id);
+
+  if (error) {
+    return { ok: false, error: error.message, code: error.code };
+  }
+  return { ok: true, data: cleanReq };
+}
+
 export async function deleteRequestInSupabase(requestId: string): Promise<ServiceResult> {
   if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
   const { error } = await supabase.from('mh_requests').delete().eq('id', requestId);

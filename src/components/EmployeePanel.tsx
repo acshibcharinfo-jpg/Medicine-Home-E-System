@@ -16,6 +16,7 @@ import {
   Save,
   Trash2,
   Settings,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   ExpiredCommentType,
@@ -39,7 +40,14 @@ import { AppShell, NavItem } from './AppShell';
 import { FormHeader } from './FormHeader';
 import { AccountSettingsPanel } from './AccountSettingsPanel';
 
-type EmployeeTab = 'dashboard' | 'requisition' | 'expired' | 'drafts' | 'approved' | 'settings';
+type EmployeeTab =
+  | 'dashboard'
+  | 'requisition'
+  | 'expired'
+  | 'drafts'
+  | 'rejected'
+  | 'approved'
+  | 'settings';
 
 interface EmployeePanelProps {
   currentUser: User;
@@ -52,6 +60,10 @@ interface EmployeePanelProps {
   onSubmitRequest: (
     req: MedicineRequest
   ) => Promise<{ ok: boolean; request?: MedicineRequest; error?: string }>;
+  onResubmitRequest: (
+    req: MedicineRequest
+  ) => Promise<{ ok: boolean; request?: MedicineRequest; error?: string }>;
+  onDeleteRejectedRequest: (requestId: string) => Promise<void> | void;
   onSaveDraft: (draft: MedicineRequest) => boolean;
   onDeleteDraft: (draftId: string) => void;
   onAddCompany: (companyName: string) => boolean | void;
@@ -99,6 +111,8 @@ export function EmployeePanel({
   onLogout,
   onUpdateProfile,
   onSubmitRequest,
+  onResubmitRequest,
+  onDeleteRejectedRequest,
   onSaveDraft,
   onDeleteDraft,
   onAddCompany,
@@ -118,6 +132,7 @@ export function EmployeePanel({
   ]);
   const [reqError, setReqError] = useState('');
   const [editingReqDraftId, setEditingReqDraftId] = useState<string | null>(null);
+  const [editingRejectedReqId, setEditingRejectedReqId] = useState<string | null>(null);
   const [isSubmittingReq, setIsSubmittingReq] = useState(false);
   const reqErrorRef = useRef<HTMLParagraphElement>(null);
 
@@ -132,11 +147,14 @@ export function EmployeePanel({
   ]);
   const [expError, setExpError] = useState('');
   const [editingExpDraftId, setEditingExpDraftId] = useState<string | null>(null);
+  const [editingRejectedExpId, setEditingRejectedExpId] = useState<string | null>(null);
   const [isSubmittingExp, setIsSubmittingExp] = useState(false);
   const expErrorRef = useRef<HTMLParagraphElement>(null);
 
-  // Draft delete confirmation
+  // Draft & rejected return delete confirmation
   const [confirmDeleteDraftId, setConfirmDeleteDraftId] = useState<string | null>(null);
+  const [confirmDeleteRejectedId, setConfirmDeleteRejectedId] = useState<string | null>(null);
+  const [deletingRejectedId, setDeletingRejectedId] = useState<string | null>(null);
 
   // Approved / history filter state
   const [historyFilter, setHistoryFilter] = useState<'approved' | 'pending' | 'all'>(
@@ -155,14 +173,30 @@ export function EmployeePanel({
     [drafts, currentUser.id]
   );
 
+  const myRejectedRequests = useMemo(
+    () => myRequests.filter((r) => r.status === 'rejected'),
+    [myRequests]
+  );
+
   const myApprovedCount = useMemo(
     () => myRequests.filter((r) => r.status === 'approved').length,
     [myRequests]
   );
 
+  const editingRejectedReq = useMemo(
+    () => (editingRejectedReqId ? myRequests.find((r) => r.id === editingRejectedReqId) : undefined),
+    [editingRejectedReqId, myRequests]
+  );
+
+  const editingRejectedExp = useMemo(
+    () => (editingRejectedExpId ? myRequests.find((r) => r.id === editingRejectedExpId) : undefined),
+    [editingRejectedExpId, myRequests]
+  );
+
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
     return myRequests.filter((r) => {
+      if (r.status === 'rejected') return false;
       if (historyFilter !== 'all' && r.status !== historyFilter) return false;
       if (historyType !== 'all' && r.type !== historyType) return false;
       if (!q) return true;
@@ -195,6 +229,12 @@ export function EmployeePanel({
       label: 'Drafts',
       icon: <FileEdit className="w-4 h-4" />,
       count: myDrafts.length,
+    },
+    {
+      id: 'rejected',
+      label: 'Rejected Return',
+      icon: <RotateCcw className="w-4 h-4" />,
+      count: myRejectedRequests.length,
     },
     {
       id: 'approved',
@@ -240,6 +280,7 @@ export function EmployeePanel({
     setReqRows([createEmptyReqRow(1), createEmptyReqRow(2), createEmptyReqRow(3)]);
     setReqError('');
     setEditingReqDraftId(null);
+    setEditingRejectedReqId(null);
   }
 
   function showReqError(msg: string) {
@@ -343,9 +384,13 @@ export function EmployeePanel({
     );
     uniqueCompanies.forEach((company) => onAddCompany(company));
 
+    const targetRejected = editingRejectedReqId
+      ? myRequests.find((r) => r.id === editingRejectedReqId)
+      : undefined;
+
     const newReq: RequisitionRequest = {
-      id: generateId('req'),
-      refNo: generateRefNo('requisition', requests),
+      id: targetRejected ? targetRejected.id : generateId('req'),
+      refNo: targetRejected ? targetRejected.refNo : generateRefNo('requisition', requests),
       type: 'requisition',
       status: 'pending',
       staffId: currentUser.id,
@@ -358,7 +403,9 @@ export function EmployeePanel({
 
     setIsSubmittingReq(true);
     try {
-      const result = await onSubmitRequest(newReq);
+      const result = targetRejected
+        ? await onResubmitRequest(newReq)
+        : await onSubmitRequest(newReq);
       if (!result.ok) {
         showReqError(result.error || 'Failed to submit requisition. Please try again.');
         return;
@@ -367,7 +414,12 @@ export function EmployeePanel({
       if (editingReqDraftId) {
         onDeleteDraft(editingReqDraftId);
       }
-      onNotify('success', `Requisition ${savedRefNo} sent to Manager's Inbox.`);
+      onNotify(
+        'success',
+        targetRejected
+          ? `Corrected requisition ${savedRefNo} sent back to Manager's Inbox.`
+          : `Requisition ${savedRefNo} sent to Manager's Inbox.`
+      );
       resetReqForm();
       setHistoryFilter('pending');
       setActiveTab('approved');
@@ -447,6 +499,7 @@ export function EmployeePanel({
     setExpRows([createEmptyExpRow(1), createEmptyExpRow(2), createEmptyExpRow(3)]);
     setExpError('');
     setEditingExpDraftId(null);
+    setEditingRejectedExpId(null);
   }
 
   function showExpError(msg: string) {
@@ -552,6 +605,7 @@ export function EmployeePanel({
           : [createEmptyReqRow(1)]
       );
       setReqError('');
+      setEditingRejectedReqId(null);
       setEditingReqDraftId(draft.id);
       setActiveTab('requisition');
     } else {
@@ -572,7 +626,55 @@ export function EmployeePanel({
           : [createEmptyExpRow(1)]
       );
       setExpError('');
+      setEditingRejectedExpId(null);
       setEditingExpDraftId(draft.id);
+      setActiveTab('expired');
+    }
+  }
+
+  function handleOpenRejected(req: MedicineRequest) {
+    if (req.type === 'requisition') {
+      setReqDate(req.date || getTodayISO());
+      setReqRows(
+        req.items.length > 0
+          ? req.items.map((item, idx) => ({
+              id: item.id || generateId('rr'),
+              sl: idx + 1,
+              productName: item.productName || '',
+              barcode: item.barcode || '',
+              stockQty: item.stockQty || '',
+              stockUnit: (item.stockUnit || 'Pcs') as QuantityUnit,
+              orderQty: item.orderQty || '',
+              orderUnit: (item.orderUnit || 'Pcs') as QuantityUnit,
+              orderBoxTotal: item.orderBoxTotal || '',
+              companyName: item.companyName || '',
+            }))
+          : [createEmptyReqRow(1)]
+      );
+      setReqError('');
+      setEditingReqDraftId(null);
+      setEditingRejectedReqId(req.id);
+      setActiveTab('requisition');
+    } else {
+      setExpDate(req.date || getTodayISO());
+      setExpRows(
+        req.items.length > 0
+          ? req.items.map((item, idx) => ({
+              id: item.id || generateId('er'),
+              sl: idx + 1,
+              productName: item.productName || '',
+              barcode: item.barcode || '',
+              qty: item.qty || '',
+              commentType: (item.commentType || '') as ExpiredCommentType,
+              expiryDate: item.expiryDate || '',
+              comment: item.comment || '',
+              companyName: item.companyName || '',
+            }))
+          : [createEmptyExpRow(1)]
+      );
+      setExpError('');
+      setEditingExpDraftId(null);
+      setEditingRejectedExpId(req.id);
       setActiveTab('expired');
     }
   }
@@ -650,9 +752,13 @@ export function EmployeePanel({
     );
     uniqueCompanies.forEach((company) => onAddCompany(company));
 
+    const targetRejected = editingRejectedExpId
+      ? myRequests.find((r) => r.id === editingRejectedExpId)
+      : undefined;
+
     const newExp: ExpiredRequest = {
-      id: generateId('exp'),
-      refNo: generateRefNo('expired', requests),
+      id: targetRejected ? targetRejected.id : generateId('exp'),
+      refNo: targetRejected ? targetRejected.refNo : generateRefNo('expired', requests),
       type: 'expired',
       status: 'pending',
       staffId: currentUser.id,
@@ -666,7 +772,9 @@ export function EmployeePanel({
 
     setIsSubmittingExp(true);
     try {
-      const result = await onSubmitRequest(newExp);
+      const result = targetRejected
+        ? await onResubmitRequest(newExp)
+        : await onSubmitRequest(newExp);
       if (!result.ok) {
         showExpError(result.error || 'Failed to submit expired medicine list. Please try again.');
         return;
@@ -675,7 +783,12 @@ export function EmployeePanel({
       if (editingExpDraftId) {
         onDeleteDraft(editingExpDraftId);
       }
-      onNotify('success', `Expired Medicine List ${savedRefNo} sent to Manager's Inbox.`);
+      onNotify(
+        'success',
+        targetRejected
+          ? `Corrected Expired Medicine List ${savedRefNo} sent back to Manager's Inbox.`
+          : `Expired Medicine List ${savedRefNo} sent to Manager's Inbox.`
+      );
       resetExpForm();
       setHistoryFilter('pending');
       setActiveTab('approved');
@@ -689,6 +802,7 @@ export function EmployeePanel({
     requisition: 'Create Requisition',
     expired: 'Stock Out / Expired Request',
     drafts: 'Saved Drafts',
+    rejected: 'Rejected Return',
     approved: 'Approved & Submitted Forms',
     settings: 'Account Settings',
   };
@@ -699,7 +813,11 @@ export function EmployeePanel({
       onLogout={onLogout}
       navItems={navItems}
       activeTab={activeTab}
-      onSelectTab={(id) => setActiveTab(id as EmployeeTab)}
+      onSelectTab={(id) => {
+        setActiveTab(id as EmployeeTab);
+        setConfirmDeleteDraftId(null);
+        setConfirmDeleteRejectedId(null);
+      }}
       pageTitle={pageTitles[activeTab]}
     >
       {/* DASHBOARD */}
@@ -717,7 +835,7 @@ export function EmployeePanel({
                 }}
                 className="text-xs font-semibold text-[#0B6B53] hover:underline cursor-pointer"
               >
-                View all ({myRequests.length})
+                View all ({myRequests.filter((r) => r.status !== 'rejected').length})
               </button>
             </div>
             <div className="bg-white border border-[#DCE3E0] rounded-lg overflow-hidden">
@@ -733,7 +851,7 @@ export function EmployeePanel({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E9EFEC]">
-                    {myRequests.length === 0 ? (
+                    {myRequests.filter((r) => r.status !== 'rejected').length === 0 ? (
                       <tr>
                         <td colSpan={5} className="px-4 py-10 text-center text-sm text-[#556A62]">
                           You have not submitted any requests yet. Start with a Requisition or
@@ -741,7 +859,10 @@ export function EmployeePanel({
                         </td>
                       </tr>
                     ) : (
-                      myRequests.slice(0, 5).map((req) => (
+                      myRequests
+                        .filter((r) => r.status !== 'rejected')
+                        .slice(0, 5)
+                        .map((req) => (
                         <tr key={req.id} className="hover:bg-[#F9FBFA]">
                           <td className="px-4 py-3 font-mono text-xs font-medium text-[#0F1D18] tabular-nums">
                             {req.refNo}
@@ -811,6 +932,33 @@ export function EmployeePanel({
           className="bg-white border border-[#DCE3E0] rounded-lg p-5 sm:p-8 max-w-[1040px] mx-auto"
         >
           <FormHeader compact />
+
+          {editingRejectedReq && (
+            <div className="mb-4 px-4 py-3 bg-[#FEF2F2] border border-[#FCA5A5] rounded-md text-xs text-[#991B1B] space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  Fixing Rejected Return: <strong className="font-mono">{editingRejectedReq.refNo}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={resetReqForm}
+                  className="font-semibold underline hover:text-[#7F1D1D] cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              </div>
+              <p>
+                <strong>Reason:</strong> {editingRejectedReq.rejectionReason || 'No reason specified.'}
+              </p>
+              {editingRejectedReq.approvedByName && (
+                <p className="text-[11px] text-[#7F1D1D] tabular-nums">
+                  Returned by {editingRejectedReq.approvedByName} ·{' '}
+                  {formatTimestamp(editingRejectedReq.reviewedAt)}
+                </p>
+              )}
+            </div>
+          )}
 
           {editingReqDraftId && (
             <div className="mb-4 px-3.5 py-2.5 bg-[#F2F8F6] border border-[#CBE0D8] rounded-md flex flex-wrap items-center justify-between gap-2 text-xs text-[#0B3B2E]">
@@ -1058,7 +1206,11 @@ export function EmployeePanel({
               className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              {isSubmittingReq ? 'Submitting...' : 'Submit for Approval'}
+              {isSubmittingReq
+                ? 'Submitting...'
+                : editingRejectedReq
+                  ? 'Resubmit for Approval'
+                  : 'Submit for Approval'}
             </button>
           </div>
         </form>
@@ -1071,6 +1223,33 @@ export function EmployeePanel({
           className="bg-white border border-[#DCE3E0] rounded-lg p-5 sm:p-8 max-w-[1080px] mx-auto"
         >
           <FormHeader compact />
+
+          {editingRejectedExp && (
+            <div className="mb-4 px-4 py-3 bg-[#FEF2F2] border border-[#FCA5A5] rounded-md text-xs text-[#991B1B] space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  Fixing Rejected Return: <strong className="font-mono">{editingRejectedExp.refNo}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={resetExpForm}
+                  className="font-semibold underline hover:text-[#7F1D1D] cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              </div>
+              <p>
+                <strong>Reason:</strong> {editingRejectedExp.rejectionReason || 'No reason specified.'}
+              </p>
+              {editingRejectedExp.approvedByName && (
+                <p className="text-[11px] text-[#7F1D1D] tabular-nums">
+                  Returned by {editingRejectedExp.approvedByName} ·{' '}
+                  {formatTimestamp(editingRejectedExp.reviewedAt)}
+                </p>
+              )}
+            </div>
+          )}
 
           {editingExpDraftId && (
             <div className="mb-4 px-3.5 py-2.5 bg-[#F2F8F6] border border-[#CBE0D8] rounded-md flex flex-wrap items-center justify-between gap-2 text-xs text-[#0B3B2E]">
@@ -1339,7 +1518,11 @@ export function EmployeePanel({
               className="h-10 px-5 inline-flex items-center gap-2 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              {isSubmittingExp ? 'Submitting...' : 'Submit for Approval'}
+              {isSubmittingExp
+                ? 'Submitting...'
+                : editingRejectedExp
+                  ? 'Resubmit for Approval'
+                  : 'Submit for Approval'}
             </button>
           </div>
         </form>
@@ -1441,6 +1624,137 @@ export function EmployeePanel({
                                 onClick={() => setConfirmDeleteDraftId(draft.id)}
                                 title="Delete draft"
                                 className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#556A62] hover:text-[#B91C1C] border border-[#DCE3E0] hover:border-[#FCA5A5] rounded cursor-pointer whitespace-nowrap"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REJECTED RETURN LIST */}
+      {activeTab === 'rejected' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-[#DCE3E0] rounded-lg overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#DCE3E0] bg-[#F9FBFA] text-xs font-semibold text-[#556A62]">
+                    <th className="px-4 py-3">Ref No</th>
+                    <th className="px-4 py-3">Form Type</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3 text-right">Items</th>
+                    <th className="px-4 py-3">Returned By</th>
+                    <th className="px-4 py-3">Rejection Reason</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E9EFEC]">
+                  {myRejectedRequests.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-14 text-center text-sm text-[#556A62]">
+                        No rejected or returned files. Forms returned by the Manager for correction
+                        will appear here.
+                      </td>
+                    </tr>
+                  ) : (
+                    myRejectedRequests.map((req) => (
+                      <tr key={req.id} className="hover:bg-[#F9FBFA] transition-colors">
+                        <td className="px-4 py-3 font-mono text-xs font-medium text-[#0F1D18] tabular-nums whitespace-nowrap">
+                          {req.refNo}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="font-medium text-[#0F1D18]">
+                            {req.type === 'requisition'
+                              ? 'Requisition From'
+                              : 'Expired Medicine List'}
+                          </span>
+                          {req.type === 'expired' && req.companyName && (
+                            <span className="block text-xs text-[#556A62]">{req.companyName}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#556A62] tabular-nums whitespace-nowrap">
+                          {formatDisplayDate(req.date)}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums text-[#2C3E37]">
+                          {req.items.length}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#2C3E37]">
+                          <span className="font-medium">{req.approvedByName || 'Manager'}</span>
+                          {req.reviewedAt && (
+                            <span className="block text-[11px] text-[#788C84] tabular-nums">
+                              {formatTimestamp(req.reviewedAt)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#991B1B] max-w-xs">
+                          <div className="bg-[#FEF2F2] border border-[#FCA5A5] rounded px-2.5 py-1.5">
+                            {req.rejectionReason || 'No reason specified.'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {confirmDeleteRejectedId === req.id ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={deletingRejectedId === req.id}
+                                onClick={async () => {
+                                  setDeletingRejectedId(req.id);
+                                  try {
+                                    await onDeleteRejectedRequest(req.id);
+                                    if (editingRejectedReqId === req.id) resetReqForm();
+                                    if (editingRejectedExpId === req.id) resetExpForm();
+                                    setConfirmDeleteRejectedId(null);
+                                  } finally {
+                                    setDeletingRejectedId(null);
+                                  }
+                                }}
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-60 rounded cursor-pointer whitespace-nowrap"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                {deletingRejectedId === req.id ? 'Deleting...' : 'Confirm Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingRejectedId === req.id}
+                                onClick={() => setConfirmDeleteRejectedId(null)}
+                                className="h-8 px-2 text-xs text-[#556A62] hover:text-[#0F1D18] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onPreviewRequest(req)}
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0F1D18] border border-[#DCE3E0] hover:border-[#0B6B53] rounded cursor-pointer whitespace-nowrap"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenRejected(req)}
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded cursor-pointer whitespace-nowrap"
+                              >
+                                <FileEdit className="w-3.5 h-3.5" />
+                                Open &amp; Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteRejectedId(req.id)}
+                                title="Delete rejected return permanently"
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#B91C1C] bg-white border border-[#FCA5A5] hover:bg-[#FEF2F2] rounded cursor-pointer whitespace-nowrap"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                                 Delete

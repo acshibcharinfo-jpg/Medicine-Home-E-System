@@ -9,6 +9,8 @@ import {
   Check,
   Settings,
   Trash2,
+  RotateCcw,
+  X,
 } from 'lucide-react';
 import { MedicineRequest, User } from '../types';
 import { formatDisplayDate, formatTimestamp } from '../utils/storage';
@@ -28,6 +30,8 @@ interface ManagerPanelProps {
   onPrintRequest: (req: MedicineRequest) => void;
   onDownloadRequest: (req: MedicineRequest) => void;
   onApproveRequest: (requestId: string) => void;
+  onRejectRequest: (requestId: string, reason: string) => Promise<{ ok: boolean; error?: string }> | void;
+  onPermanentRejectRequest: (requestId: string) => Promise<void> | void;
   onDeleteRequest: (requestId: string) => Promise<void> | void;
 }
 
@@ -42,6 +46,8 @@ export function ManagerPanel({
   onPrintRequest,
   onDownloadRequest,
   onApproveRequest,
+  onRejectRequest,
+  onPermanentRejectRequest,
   onDeleteRequest,
 }: ManagerPanelProps) {
   const [activeTab, setActiveTab] = useState<ManagerTab>('inbox');
@@ -49,6 +55,11 @@ export function ManagerPanel({
   const [typeFilter, setTypeFilter] = useState<'all' | 'requisition' | 'expired'>('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<MedicineRequest | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState('');
+  const [rejecting, setRejecting] = useState(false);
+  const [permanentRejectingId, setPermanentRejectingId] = useState<string | null>(null);
 
   const pendingRequests = useMemo(
     () => requests.filter((r) => r.status === 'pending'),
@@ -277,6 +288,36 @@ export function ManagerPanel({
                             </button>
                             <button
                               type="button"
+                              disabled={permanentRejectingId === req.id}
+                              onClick={async () => {
+                                setPermanentRejectingId(req.id);
+                                try {
+                                  await onPermanentRejectRequest(req.id);
+                                } finally {
+                                  setPermanentRejectingId(null);
+                                }
+                              }}
+                              title="Reject and delete permanently"
+                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-[#B91C1C] bg-[#FEF2F2] border border-[#FCA5A5] hover:bg-[#FEE2E2] disabled:opacity-60 rounded transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              {permanentRejectingId === req.id ? 'Rejecting...' : 'Reject'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectTarget(req);
+                                setRejectReason('');
+                                setRejectError('');
+                              }}
+                              title="Return to staff with reason"
+                              className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-[#B91C1C] bg-white border border-[#FCA5A5] hover:bg-[#FEF2F2] rounded transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              Rejected Return
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onApproveRequest(req.id)}
                               className="h-8 px-3 inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded transition-colors cursor-pointer whitespace-nowrap"
                             >
@@ -432,6 +473,108 @@ export function ManagerPanel({
           </div>
         )}
       </div>
+      )}
+
+      {/* Rejected Return Reason Modal */}
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1D18]/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rejected Return Reason"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !rejecting) {
+              setRejectTarget(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-md bg-white border border-[#DCE3E0] rounded-lg shadow-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#DCE3E0] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-[#0F1D18]">Rejected Return</h3>
+                <p className="text-xs text-[#556A62] mt-0.5">
+                  {rejectTarget.refNo} · {rejectTarget.staffName}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={rejecting}
+                onClick={() => setRejectTarget(null)}
+                aria-label="Close modal"
+                className="h-8 w-8 inline-flex items-center justify-center text-[#556A62] hover:text-[#0F1D18] rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-xs text-[#556A62]">
+                This file will be returned to <strong>{rejectTarget.staffName}</strong>&apos;s{' '}
+                <strong>Rejected Return</strong> section so they can correct and resubmit it.
+              </p>
+              <div>
+                <label
+                  htmlFor="inbox-reject-reason"
+                  className="block text-xs font-semibold text-[#0F1D18] mb-1.5"
+                >
+                  Reason for Rejection / Correction Needed
+                </label>
+                <textarea
+                  id="inbox-reject-reason"
+                  rows={3}
+                  value={rejectReason}
+                  onChange={(e) => {
+                    setRejectReason(e.target.value);
+                    if (rejectError) setRejectError('');
+                  }}
+                  placeholder="Write what needs to be corrected..."
+                  className="w-full px-3 py-2 text-sm bg-white border border-[#C5D1CC] rounded-md focus:border-[#B91C1C] outline-none resize-y"
+                  autoFocus
+                />
+                {rejectError && (
+                  <p className="mt-1 text-xs font-medium text-[#B91C1C]">{rejectError}</p>
+                )}
+              </div>
+            </div>
+            <div className="px-5 py-3.5 bg-[#F9FBFA] border-t border-[#DCE3E0] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={rejecting}
+                onClick={() => setRejectTarget(null)}
+                className="h-9 px-4 text-xs font-medium text-[#2C3E37] bg-white border border-[#C5D1CC] rounded-md hover:bg-[#F6F8F7] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={rejecting}
+                onClick={async () => {
+                  const trimmed = rejectReason.trim();
+                  if (!trimmed) {
+                    setRejectError('Please specify the reason for returning this file.');
+                    return;
+                  }
+                  setRejectError('');
+                  setRejecting(true);
+                  try {
+                    const res = await onRejectRequest(rejectTarget.id, trimmed);
+                    if (res && !res.ok) {
+                      setRejectError(res.error || 'Failed to return request.');
+                      return;
+                    }
+                    setRejectTarget(null);
+                    setRejectReason('');
+                  } finally {
+                    setRejecting(false);
+                  }
+                }}
+                className="h-9 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-60 rounded-md cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {rejecting ? 'Returning...' : 'Confirm Rejected Return'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </AppShell>
   );

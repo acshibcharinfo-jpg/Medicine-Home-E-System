@@ -29,6 +29,7 @@ import {
   insertRequestWithUniqueRefNo,
   resetSystemInSupabase,
   restoreDefaultCompaniesInSupabase,
+  resubmitRequestInSupabase,
   updateRequestStatusInSupabase,
   upsertUserInSupabase,
 } from './services/supabaseService';
@@ -57,7 +58,6 @@ export default function App() {
   const [downloadTarget, setDownloadTarget] = useState<MedicineRequest | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const printTimerRef = useRef<number | null>(null);
-  const rejectTimersRef = useRef<Record<string, number>>({});
   const syncInFlightRef = useRef(false);
   const syncEpochRef = useRef(0);
   const downloadRef = useRef<HTMLDivElement>(null);
@@ -86,34 +86,12 @@ export default function App() {
   }, [companies]);
 
   useEffect(() => {
-    const timers = rejectTimersRef.current;
     return () => {
       if (printTimerRef.current !== null) {
         window.clearTimeout(printTimerRef.current);
       }
-      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
     };
   }, []);
-
-  // Automatically remove any rejected requests after 0.5 seconds (500ms)
-  useEffect(() => {
-    const rejectedItems = requests.filter((r) => r.status === 'rejected');
-    if (rejectedItems.length === 0) return;
-
-    rejectedItems.forEach((item) => {
-      if (rejectTimersRef.current[item.id] !== undefined) return;
-      rejectTimersRef.current[item.id] = window.setTimeout(() => {
-        delete rejectTimersRef.current[item.id];
-        setRequests((prev) => prev.filter((r) => r.id !== item.id));
-        setPreview((prev) => (prev?.request.id === item.id ? null : prev));
-        setPrintTarget((prev) => (prev?.id === item.id ? null : prev));
-        setDownloadTarget((prev) => (prev?.id === item.id ? null : prev));
-        if (isSupabaseConfigured) {
-          void deleteRequestInSupabase(item.id);
-        }
-      }, 500);
-    });
-  }, [requests]);
 
   const notify = useCallback((kind: ToastMessage['kind'], message: string) => {
     const id = generateId('toast');
@@ -151,8 +129,7 @@ export default function App() {
           );
         }
         if (res.data.companies.length > 0) setCompanies(res.data.companies);
-        const pendingDeletes = rejectTimersRef.current;
-        setRequests(res.data.requests.filter((r) => pendingDeletes[r.id] === undefined));
+        setRequests(res.data.requests);
       } finally {
         syncInFlightRef.current = false;
       }
@@ -449,26 +426,109 @@ export default function App() {
   );
 
   const handleRejectRequest = useCallback(
-    (requestId: string) => {
-      if (!currentUser || currentUser.role !== 'manager') return;
-      if (rejectTimersRef.current[requestId] !== undefined) return;
+    async (requestId: string, reason: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser || currentUser.role !== 'manager') {
+        return { ok: false, error: 'Unauthorized action.' };
+      }
+      const trimmedReason = reason.trim();
+      if (!trimmedReason) {
+        return { ok: false, error: 'Please enter a reason for returning this request.' };
+      }
+
       const target = requests.find((r) => r.id === requestId);
+      const reviewedAt = new Date().toISOString();
+
+      if (isSupabaseConfigured) {
+        const res = await updateRequestStatusInSupabase(requestId, {
+          status: 'rejected',
+          approvedById: currentUser.id,
+          approvedByName: currentUser.fullName,
+          reviewedAt,
+          rejectionReason: trimmedReason,
+        });
+        if (!res.ok) {
+          const message = res.error || 'Failed to return request in Supabase.';
+          notify('error', `Rejected Return failed: ${message}`);
+          return { ok: false, error: message };
+        }
+      }
+
+      syncEpochRef.current += 1;
+      setRequests((prev) =>
+        prev.map((req) => {
+          if (req.id !== requestId) return req;
+          return {
+            ...req,
+            status: 'rejected',
+            approvedById: currentUser.id,
+            approvedByName: currentUser.fullName,
+            approvedBySignature: undefined,
+            reviewedAt,
+            rejectionReason: trimmedReason,
+          };
+        })
+      );
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
       setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
       setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
 
-      // Mark rejected briefly; auto-delete permanently after 0.5 seconds (500ms)
-      syncEpochRef.current += 1;
-      setRequests((prev) =>
-        prev.map((req) => (req.id === requestId ? { ...req, status: 'rejected' } : req))
-      );
+      if (target) {
+        notify('info', `Returned ${target.refNo} to ${target.staffName} for correction.`);
+      }
+      return { ok: true };
+    },
+    [currentUser, requests, notify]
+  );
+
+  const handleResubmitRequest = useCallback(
+    async (
+      req: MedicineRequest
+    ): Promise<{ ok: boolean; request?: MedicineRequest; error?: string }> => {
+      const cleanReq: MedicineRequest = {
+        ...req,
+        status: 'pending',
+        approvedById: undefined,
+        approvedByName: undefined,
+        approvedBySignature: undefined,
+        reviewedAt: undefined,
+        rejectionReason: undefined,
+      } as MedicineRequest;
 
       if (isSupabaseConfigured) {
-        void deleteRequestInSupabase(requestId).then((res) => {
-          if (!res.ok) notify('error', `Failed to delete rejected request in Supabase: ${res.error}`);
-        });
+        const res = await resubmitRequestInSupabase(cleanReq);
+        if (!res.ok || !res.data) {
+          const message = res.error || 'Failed to resubmit request to Supabase.';
+          notify('error', `Resubmit failed: ${message}`);
+          return { ok: false, error: message };
+        }
+        const savedReq = res.data;
+        syncEpochRef.current += 1;
+        setRequests((prev) => [savedReq, ...prev.filter((r) => r.id !== savedReq.id)]);
+        return { ok: true, request: savedReq };
       }
 
+      setRequests((prev) => [cleanReq, ...prev.filter((r) => r.id !== cleanReq.id)]);
+      return { ok: true, request: cleanReq };
+    },
+    [notify]
+  );
+
+  const handlePermanentRejectRequest = useCallback(
+    async (requestId: string) => {
+      if (!currentUser || currentUser.role !== 'manager') return;
+      const target = requests.find((r) => r.id === requestId);
+      if (isSupabaseConfigured) {
+        const res = await deleteRequestInSupabase(requestId);
+        if (!res.ok) {
+          notify('error', `Failed to reject and delete request in Supabase: ${res.error}`);
+          return;
+        }
+      }
+      syncEpochRef.current += 1;
+      setRequests((prev) => prev.filter((r) => r.id !== requestId));
+      setPreview((prev) => (prev?.request.id === requestId ? null : prev));
+      setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
+      setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
       if (target) {
         notify('info', `Rejected and permanently deleted ${target.refNo}.`);
       }
@@ -495,6 +555,28 @@ export default function App() {
       if (target) {
         notify('info', `Permanently deleted ${target.refNo}.`);
       }
+    },
+    [currentUser, requests, notify]
+  );
+
+  const handleDeleteRejectedRequest = useCallback(
+    async (requestId: string) => {
+      if (!currentUser || currentUser.role !== 'employee') return;
+      const target = requests.find((r) => r.id === requestId);
+      if (!target || target.staffId !== currentUser.id || target.status !== 'rejected') return;
+      if (isSupabaseConfigured) {
+        const res = await deleteRequestInSupabase(requestId);
+        if (!res.ok) {
+          notify('error', `Failed to delete rejected file in Supabase: ${res.error}`);
+          return;
+        }
+      }
+      syncEpochRef.current += 1;
+      setRequests((prev) => prev.filter((r) => r.id !== requestId));
+      setPreview((prev) => (prev?.request.id === requestId ? null : prev));
+      setPrintTarget((prev) => (prev?.id === requestId ? null : prev));
+      setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
+      notify('info', `Permanently deleted ${target.refNo}.`);
     },
     [currentUser, requests, notify]
   );
@@ -622,6 +704,8 @@ export default function App() {
             onLogout={handleLogout}
             onUpdateProfile={handleUpdateProfile}
             onSubmitRequest={handleSubmitRequest}
+            onResubmitRequest={handleResubmitRequest}
+            onDeleteRejectedRequest={handleDeleteRejectedRequest}
             onSaveDraft={handleSaveDraft}
             onDeleteDraft={handleDeleteDraft}
             onAddCompany={handleAddCompany}
@@ -642,6 +726,8 @@ export default function App() {
             onPrintRequest={handlePrintRequest}
             onDownloadRequest={handleDownloadRequest}
             onApproveRequest={handleApproveRequest}
+            onRejectRequest={handleRejectRequest}
+            onPermanentRejectRequest={handlePermanentRejectRequest}
             onDeleteRequest={handleDeleteApprovedRequest}
           />
         )}
@@ -669,6 +755,7 @@ export default function App() {
             onDownload={handleDownloadRequest}
             onApprove={handleApproveRequest}
             onReject={handleRejectRequest}
+            onPermanentReject={handlePermanentRejectRequest}
             onDelete={handleDeleteApprovedRequest}
           />
         );
