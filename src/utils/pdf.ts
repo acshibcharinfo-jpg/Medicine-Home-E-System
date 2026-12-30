@@ -41,20 +41,18 @@ function loadImageElement(dataUrl: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function downloadElementAsPdf(
-  element: HTMLElement,
-  fileName: string
-): Promise<void> {
+async function buildPdfDocument(element: HTMLElement, docTitle?: string): Promise<jsPDF> {
   await waitForImages(element);
-
-  const safeName = fileName.replace(/[^a-zA-Z0-9._-]+/g, '-');
-  const finalName = safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`;
 
   const pdf = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4',
   });
+
+  if (docTitle) {
+    pdf.setProperties({ title: docTitle });
+  }
 
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
@@ -82,8 +80,7 @@ export async function downloadElementAsPdf(
       }
     }
 
-    pdf.save(finalName);
-    return;
+    return pdf;
   }
 
   const dataUrl = await renderNodeToPng(element);
@@ -100,8 +97,7 @@ export async function downloadElementAsPdf(
     const fullCtx = fullCanvas.getContext('2d');
     if (!fullCtx) {
       pdf.addImage(dataUrl, 'PNG', margin, margin, usableWidth, imgHeightMm);
-      pdf.save(finalName);
-      return;
+      return pdf;
     }
     fullCtx.fillStyle = '#FFFFFF';
     fullCtx.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
@@ -172,5 +168,52 @@ export async function downloadElementAsPdf(
     }
   }
 
+  return pdf;
+}
+
+export async function downloadElementAsPdf(
+  element: HTMLElement,
+  fileName: string
+): Promise<void> {
+  const safeName = fileName.replace(/[^a-zA-Z0-9._-]+/g, '-');
+  const finalName = safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`;
+  const pdf = await buildPdfDocument(element, finalName.replace(/\.pdf$/i, ''));
   pdf.save(finalName);
+}
+
+export async function openElementPdfForPrint(
+  element: HTMLElement,
+  title: string,
+  preOpenedTab?: Window | null
+): Promise<boolean> {
+  const pdf = await buildPdfDocument(element, title);
+  pdf.autoPrint({ variant: 'non-conform' });
+  const blob = pdf.output('blob');
+  const blobUrl = URL.createObjectURL(blob);
+
+  window.setTimeout(() => {
+    URL.revokeObjectURL(blobUrl);
+  }, 10 * 60 * 1000);
+
+  if (preOpenedTab && !preOpenedTab.closed) {
+    preOpenedTab.location.replace(blobUrl);
+    try {
+      preOpenedTab.focus();
+    } catch {
+      // ignore focus restrictions
+    }
+    return true;
+  }
+
+  try {
+    const opened = window.open(blobUrl, '_blank');
+    if (opened) {
+      opened.focus();
+      return true;
+    }
+  } catch {
+    // ignore popup blockers
+  }
+
+  return false;
 }

@@ -34,7 +34,7 @@ import {
   upsertDraftInSupabase,
   upsertUserInSupabase,
 } from './services/supabaseService';
-import { downloadElementAsPdf } from './utils/pdf';
+import { downloadElementAsPdf, openElementPdfForPrint } from './utils/pdf';
 import { LoginView } from './components/LoginView';
 import { AdminPanel } from './components/AdminPanel';
 import { EmployeePanel } from './components/EmployeePanel';
@@ -47,6 +47,13 @@ interface PreviewState {
   canReview: boolean;
 }
 
+interface PdfRenderJob {
+  mode: 'download' | 'print';
+  request: MedicineRequest;
+  tab?: Window | null;
+  nonce: number;
+}
+
 export default function App() {
   const [users, setUsers] = useState<User[]>(() => loadUsers());
   const [requests, setRequests] = useState<MedicineRequest[]>(() => loadRequests());
@@ -56,7 +63,7 @@ export default function App() {
 
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [printJob, setPrintJob] = useState<{ request: MedicineRequest; nonce: number } | null>(null);
-  const [downloadTarget, setDownloadTarget] = useState<MedicineRequest | null>(null);
+  const [pdfJob, setPdfJob] = useState<PdfRenderJob | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const printTimerRef = useRef<number | null>(null);
   const syncInFlightRef = useRef(false);
@@ -450,7 +457,7 @@ export default function App() {
       });
       setPreview((prev) => (prev?.request.id === draftId ? null : prev));
       setPrintJob((prev) => (prev?.request.id === draftId ? null : prev));
-      setDownloadTarget((prev) => (prev?.id === draftId ? null : prev));
+      setPdfJob((prev) => (prev?.request.id === draftId ? null : prev));
     },
     [notify]
   );
@@ -538,7 +545,7 @@ export default function App() {
       );
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
       setPrintJob((prev) => (prev?.request.id === requestId ? null : prev));
-      setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
+      setPdfJob((prev) => (prev?.request.id === requestId ? null : prev));
 
       if (target) {
         notify('info', `Returned ${target.refNo} to ${target.staffName} for correction.`);
@@ -596,7 +603,7 @@ export default function App() {
       setRequests((prev) => prev.filter((r) => r.id !== requestId));
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
       setPrintJob((prev) => (prev?.request.id === requestId ? null : prev));
-      setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
+      setPdfJob((prev) => (prev?.request.id === requestId ? null : prev));
       if (target) {
         notify('info', `Rejected and permanently deleted ${target.refNo}.`);
       }
@@ -619,7 +626,7 @@ export default function App() {
       setRequests((prev) => prev.filter((r) => r.id !== requestId));
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
       setPrintJob((prev) => (prev?.request.id === requestId ? null : prev));
-      setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
+      setPdfJob((prev) => (prev?.request.id === requestId ? null : prev));
       if (target) {
         notify('info', `Permanently deleted ${target.refNo}.`);
       }
@@ -643,15 +650,41 @@ export default function App() {
       setRequests((prev) => prev.filter((r) => r.id !== requestId));
       setPreview((prev) => (prev?.request.id === requestId ? null : prev));
       setPrintJob((prev) => (prev?.request.id === requestId ? null : prev));
-      setDownloadTarget((prev) => (prev?.id === requestId ? null : prev));
+      setPdfJob((prev) => (prev?.request.id === requestId ? null : prev));
       notify('info', `Permanently deleted ${target.refNo}.`);
     },
     [currentUser, requests, notify]
   );
 
-  const handlePrintRequest = useCallback((req: MedicineRequest) => {
+  const triggerFallbackPrint = useCallback((req: MedicineRequest) => {
     setPrintJob((prev) => ({ request: req, nonce: (prev?.nonce ?? 0) + 1 }));
   }, []);
+
+  const handlePrintRequest = useCallback(
+    (req: MedicineRequest) => {
+      if (pdfJob) return;
+      let newTab: Window | null = null;
+      try {
+        newTab = window.open('about:blank', '_blank');
+        if (newTab && !newTab.closed) {
+          newTab.document.title = `Medicine Home - ${req.refNo}`;
+          if (newTab.document.body) {
+            newTab.document.body.innerHTML =
+              '<div style="font-family:system-ui,sans-serif;padding:32px;color:#0F1D18;font-size:14px;">Preparing PDF for print...</div>';
+          }
+        }
+      } catch {
+        newTab = null;
+      }
+      setPdfJob({
+        mode: 'print',
+        request: req,
+        tab: newTab,
+        nonce: Date.now(),
+      });
+    },
+    [pdfJob]
+  );
 
   useEffect(() => {
     if (!printJob) return;
@@ -690,46 +723,80 @@ export default function App() {
 
   const handleDownloadRequest = useCallback(
     (req: MedicineRequest) => {
-      if (downloadTarget) return;
-      setDownloadTarget(req);
+      if (pdfJob) return;
+      setPdfJob({
+        mode: 'download',
+        request: req,
+        nonce: Date.now(),
+      });
     },
-    [downloadTarget]
+    [pdfJob]
   );
 
   useEffect(() => {
-    if (!downloadTarget) return;
+    if (!pdfJob) return;
     let cancelled = false;
     const rafId = window.requestAnimationFrame(() => {
       const node = downloadRef.current;
       if (!node || cancelled) {
-        setDownloadTarget(null);
+        if (pdfJob.tab && !pdfJob.tab.closed) {
+          pdfJob.tab.close();
+        }
+        setPdfJob(null);
         return;
       }
-      void downloadElementAsPdf(node, `Medicine-Home-${downloadTarget.refNo}.pdf`)
-        .then(() => {
-          if (!cancelled) {
-            notify('success', `Downloaded PDF: ${downloadTarget.refNo}.pdf`);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            notify('info', 'Opening print dialog to save as PDF.');
-            handlePrintRequest(downloadTarget);
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setDownloadTarget(null);
-        });
+
+      if (pdfJob.mode === 'download') {
+        void downloadElementAsPdf(node, `Medicine-Home-${pdfJob.request.refNo}.pdf`)
+          .then(() => {
+            if (!cancelled) {
+              notify('success', `Downloaded PDF: ${pdfJob.request.refNo}.pdf`);
+            }
+          })
+          .catch(() => {
+            if (!cancelled) {
+              notify('info', 'Opening print dialog to save as PDF.');
+              triggerFallbackPrint(pdfJob.request);
+            }
+          })
+          .finally(() => {
+            if (!cancelled) setPdfJob(null);
+          });
+      } else {
+        void openElementPdfForPrint(
+          node,
+          `Medicine-Home-${pdfJob.request.refNo}`,
+          pdfJob.tab
+        )
+          .then((opened) => {
+            if (!cancelled && !opened) {
+              notify('info', 'Opening print dialog directly (pop-up blocked).');
+              triggerFallbackPrint(pdfJob.request);
+            }
+          })
+          .catch(() => {
+            if (pdfJob.tab && !pdfJob.tab.closed) {
+              pdfJob.tab.close();
+            }
+            if (!cancelled) {
+              notify('info', 'Opening print dialog directly.');
+              triggerFallbackPrint(pdfJob.request);
+            }
+          })
+          .finally(() => {
+            if (!cancelled) setPdfJob(null);
+          });
+      }
     });
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [downloadTarget, notify, handlePrintRequest]);
+  }, [pdfJob, notify, triggerFallbackPrint]);
 
   return (
     <>
-      {/* Dedicated A4 Print Container — hidden on screen, sole content on print */}
+      {/* Dedicated A4 Print Container — fallback for direct browser printing */}
       <div ref={printRef} className="print-only" aria-hidden="true">
         {printJob && (
           <PrintableFormDocument
@@ -747,22 +814,22 @@ export default function App() {
         )}
       </div>
 
-      {/* Offscreen A4 Container for direct PDF Download */}
-      {downloadTarget && (
+      {/* Offscreen A4 Container for PDF Download & New-Tab Print PDF */}
+      {pdfJob && (
         <div
           aria-hidden="true"
           className="no-print fixed -left-[10000px] top-0 w-[820px] bg-white pointer-events-none overflow-visible"
         >
           <div ref={downloadRef} className="bg-white overflow-visible">
             <PrintableFormDocument
-              request={downloadTarget}
+              request={pdfJob.request}
               forExport
               staffSignatureFallback={
-                users.find((u) => u.id === downloadTarget.staffId)?.signatureDataUrl
+                users.find((u) => u.id === pdfJob.request.staffId)?.signatureDataUrl
               }
               managerSignatureFallback={
-                downloadTarget.approvedById
-                  ? users.find((u) => u.id === downloadTarget.approvedById)?.signatureDataUrl
+                pdfJob.request.approvedById
+                  ? users.find((u) => u.id === pdfJob.request.approvedById)?.signatureDataUrl
                   : undefined
               }
             />
