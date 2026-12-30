@@ -8,24 +8,34 @@ interface FormHeaderProps {
 export function FormHeader({ compact = false }: FormHeaderProps) {
   return (
     <div
-      className={`flex flex-col items-center text-center border-b-2 border-[#0B3B2E] ${
-        compact ? 'pb-4 mb-5' : 'pb-5 mb-6'
+      className={`flex flex-col items-center text-center border-b-2 ${
+        compact ? 'pb-4 mb-5 border-[#0B3B2E]' : 'pb-5 mb-6 border-black'
       }`}
     >
       <div className="flex items-center justify-center gap-3 mb-1.5">
-        <BrandEmblem className={compact ? 'w-11 h-11 shrink-0' : 'w-14 h-14 shrink-0'} variant="print" />
+        {compact ? (
+          <BrandEmblem className="w-11 h-11 shrink-0" variant="print" />
+        ) : (
+          <img
+            src="/assets/aistudio/1__1__61e499bf.png"
+            alt="Medicine Home Logo"
+            className="w-14 h-14 shrink-0 object-contain"
+          />
+        )}
         <h1
-          className={`font-bold tracking-tight text-[#0B3B2E] leading-none ${
-            compact ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
+          className={`font-bold tracking-tight leading-none ${
+            compact ? 'text-2xl sm:text-3xl text-[#0B3B2E]' : 'text-3xl sm:text-4xl text-black'
           }`}
         >
           {BRAND_INFO.name}
         </h1>
       </div>
-      <p className="text-sm font-medium text-[#1F2F29] mt-1">{BRAND_INFO.address}</p>
-      <p className="text-xs sm:text-sm text-[#3B4E47] mt-0.5 tabular-nums">
+      <p className={`text-sm font-medium mt-1 ${compact ? 'text-[#1F2F29]' : 'text-black'}`}>
+        {BRAND_INFO.address}
+      </p>
+      <p className={`text-xs sm:text-sm mt-0.5 tabular-nums ${compact ? 'text-[#3B4E47]' : 'text-black'}`}>
         <span>Telephone: {BRAND_INFO.telephone}</span>
-        <span className="mx-2 text-[#8FA29B]" aria-hidden="true">
+        <span className={`mx-2 ${compact ? 'text-[#8FA29B]' : 'text-black'}`} aria-hidden="true">
           |
         </span>
         <span>E-mail: {BRAND_INFO.email}</span>
