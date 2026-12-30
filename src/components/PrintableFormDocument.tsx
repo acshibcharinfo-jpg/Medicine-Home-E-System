@@ -47,37 +47,44 @@ export function PrintableFormDocument({
         </h2>
       </div>
 
-      {/* Company Name (first for Expired List) */}
-      {isExpiredList && (
-        <div className="mb-3 text-sm text-black">
-          <div className="flex items-baseline gap-2">
-            <span className="text-black shrink-0">Company Name:</span>
-            <span className="font-semibold text-black border-b border-dotted border-black flex-1 pb-0.5">
-              {request.companyName || '—'}
+      {/* Meta Fields */}
+      {isExpiredList ? (
+        <div className="flex flex-row items-start justify-between gap-3 sm:gap-4 mb-6 text-sm text-black">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-baseline gap-2 max-w-md">
+              <span className="text-black shrink-0">Company Name:</span>
+              <span className="font-semibold text-black border-b border-dotted border-black flex-1 pb-0.5">
+                {request.companyName || '—'}
+              </span>
+            </div>
+          </div>
+          <div className="text-sm text-black tabular-nums text-right shrink-0 whitespace-nowrap">
+            <span className="text-black">Date: </span>
+            <span className="font-semibold text-black border-b border-dotted border-black pb-0.5 inline-block min-w-[90px] sm:min-w-[100px] text-center">
+              {formatDisplayDate(request.date)}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-row items-start justify-between gap-3 sm:gap-4 mb-6 text-sm text-black">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-baseline gap-2 max-w-sm">
+              <span className="text-black shrink-0">
+                {isRequisition ? 'Staff Name:' : 'Submitted By:'}
+              </span>
+              <span className="font-semibold text-black border-b border-dotted border-black flex-1 pb-0.5">
+                {request.staffName}
+              </span>
+            </div>
+          </div>
+          <div className="text-sm text-black tabular-nums text-right shrink-0 whitespace-nowrap">
+            <span className="text-black">Date: </span>
+            <span className="font-semibold text-black border-b border-dotted border-black pb-0.5 inline-block min-w-[90px] sm:min-w-[100px] text-center">
+              {formatDisplayDate(request.date)}
             </span>
           </div>
         </div>
       )}
-
-      {/* Meta Fields */}
-      <div className="flex flex-row items-start justify-between gap-3 sm:gap-4 mb-6 text-sm text-black">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-baseline gap-2 max-w-sm">
-            <span className="text-black shrink-0">
-              {isRequisition || isExpiredList ? 'Staff Name:' : 'Submitted By:'}
-            </span>
-            <span className="font-semibold text-black border-b border-dotted border-black flex-1 pb-0.5">
-              {request.staffName}
-            </span>
-          </div>
-        </div>
-        <div className="text-sm text-black tabular-nums text-right shrink-0 whitespace-nowrap">
-          <span className="text-black">Date: </span>
-          <span className="font-semibold text-black border-b border-dotted border-black pb-0.5 inline-block min-w-[90px] sm:min-w-[100px] text-center">
-            {formatDisplayDate(request.date)}
-          </span>
-        </div>
-      </div>
 
       {/* Data Table */}
       <div className="overflow-x-auto">

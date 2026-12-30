@@ -1907,81 +1907,71 @@ export function EmployeePanel({
             </p>
           </div>
 
-          {/* Step 1: Company Name first */}
-          <div className="mb-4">
-            <label htmlFor="expl-company" className="block text-xs font-medium text-[#556A62] mb-1">
-              Company Name
-            </label>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <select
-                id="expl-company"
-                value={explCompany}
-                onChange={(e) => setExplCompany(e.target.value)}
-                className="h-9 px-3 text-sm font-medium bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:max-w-sm cursor-pointer"
-              >
-                <option value="">-- Select Company Name --</option>
-                {explCompany &&
-                  !companies.some((c) => c.toLowerCase() === explCompany.toLowerCase()) && (
-                    <option value={explCompany}>{explCompany}</option>
-                  )}
-                {companies.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-
-              {!showExplCustomCompany ? (
-                <button
-                  type="button"
-                  onClick={() => setShowExplCustomCompany(true)}
-                  className="h-9 px-3 text-xs font-medium text-[#0B3B2E] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded-md transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
-                >
-                  + Add Custom Company
-                </button>
-              ) : (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={explCustomCompany}
-                    onChange={(e) => setExplCustomCompany(e.target.value)}
-                    placeholder="New company name"
-                    className="h-9 px-2.5 text-xs bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-44"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveExplCustomCompany}
-                    className="h-9 px-3 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md cursor-pointer whitespace-nowrap"
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowExplCustomCompany(false);
-                      setExplCustomCompany('');
-                    }}
-                    className="h-9 px-2.5 text-xs font-medium text-[#556A62] hover:text-[#0F1D18] cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Step 2: Staff Name & Date */}
+          {/* Company Name (left) & Date (right) */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
-            <div className="text-sm">
-              <label className="block text-xs text-[#556A62] mb-1">Staff Name</label>
-              <input
-                type="text"
-                value={currentUser.fullName}
-                readOnly
-                className="h-9 px-3 text-sm font-semibold bg-[#F6F8F7] border border-[#DCE3E0] rounded-md text-[#0F1D18] w-full sm:w-56"
-              />
+            <div className="flex-1 min-w-0">
+              <label htmlFor="expl-company" className="block text-xs text-[#556A62] mb-1">
+                Company Name
+              </label>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <select
+                  id="expl-company"
+                  value={explCompany}
+                  onChange={(e) => setExplCompany(e.target.value)}
+                  className="h-9 px-3 text-sm font-medium bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-full sm:max-w-sm cursor-pointer"
+                >
+                  <option value="">-- Select Company Name --</option>
+                  {explCompany &&
+                    !companies.some((c) => c.toLowerCase() === explCompany.toLowerCase()) && (
+                      <option value={explCompany}>{explCompany}</option>
+                    )}
+                  {companies.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+
+                {!showExplCustomCompany ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowExplCustomCompany(true)}
+                    className="h-9 px-3 text-xs font-medium text-[#0B3B2E] bg-white border border-[#C5D1CC] hover:border-[#0B6B53] rounded-md transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                  >
+                    + Add Custom Company
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={explCustomCompany}
+                      onChange={(e) => setExplCustomCompany(e.target.value)}
+                      placeholder="New company name"
+                      className="h-9 px-2.5 text-xs bg-white border border-[#C5D1CC] rounded-md text-[#0F1D18] focus:border-[#0B6B53] outline-none w-44"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveExplCustomCompany}
+                      className="h-9 px-3 text-xs font-semibold text-white bg-[#0B6B53] hover:bg-[#085441] rounded-md cursor-pointer whitespace-nowrap"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExplCustomCompany(false);
+                        setExplCustomCompany('');
+                      }}
+                      className="h-9 px-2.5 text-xs font-medium text-[#556A62] hover:text-[#0F1D18] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
-            <div className="text-sm">
+
+            <div className="text-sm shrink-0">
               <label htmlFor="expl-date" className="block text-xs text-[#556A62] mb-1">
                 Date
               </label>
