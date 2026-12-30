@@ -439,7 +439,7 @@ export function PrintableFormDocument({
                   </p>
                   <p className="text-[11px] text-black tabular-nums">
                     {request.status === 'approved' && request.reviewedAt
-                      ? `Verified: ${formatTimestamp(request.reviewedAt)}`
+                      ? `${isExpiredList ? 'Approved' : 'Verified'}: ${formatTimestamp(request.reviewedAt)}`
                       : 'Authorized Approval'}
                   </p>
                 </div>
