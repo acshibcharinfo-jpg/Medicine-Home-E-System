@@ -84,6 +84,11 @@
     width: 100% !important;
   }
 
+  .print-table-wrap {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
   table {
     page-break-inside: auto;
   }

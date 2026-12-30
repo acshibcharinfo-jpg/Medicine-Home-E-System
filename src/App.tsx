@@ -704,6 +704,7 @@ export default function App() {
         {printTarget && (
           <PrintableFormDocument
             request={printTarget}
+            forExport
             staffSignatureFallback={
               users.find((u) => u.id === printTarget.staffId)?.signatureDataUrl
             }
@@ -720,11 +721,12 @@ export default function App() {
       {downloadTarget && (
         <div
           aria-hidden="true"
-          className="no-print fixed -left-[10000px] top-0 w-[820px] bg-white pointer-events-none"
+          className="no-print fixed -left-[10000px] top-0 w-[820px] bg-white pointer-events-none overflow-visible"
         >
-          <div ref={downloadRef} className="bg-white">
+          <div ref={downloadRef} className="bg-white overflow-visible">
             <PrintableFormDocument
               request={downloadTarget}
+              forExport
               staffSignatureFallback={
                 users.find((u) => u.id === downloadTarget.staffId)?.signatureDataUrl
               }

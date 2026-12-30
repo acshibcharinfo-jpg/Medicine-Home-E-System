@@ -65,14 +65,65 @@ export async function downloadElementAsPdf(
   if (imgHeightMm <= usableHeight) {
     pdf.addImage(dataUrl, 'PNG', margin, margin, usableWidth, imgHeightMm);
   } else {
-    // Multi-page slice if a form has many rows
+    // Render full image once so we can find clean row/gap page breaks
+    const fullCanvas = document.createElement('canvas');
+    fullCanvas.width = img.width;
+    fullCanvas.height = img.height;
+    const fullCtx = fullCanvas.getContext('2d');
+    if (!fullCtx) {
+      pdf.addImage(dataUrl, 'PNG', margin, margin, usableWidth, imgHeightMm);
+      pdf.save(finalName);
+      return;
+    }
+    fullCtx.fillStyle = '#FFFFFF';
+    fullCtx.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
+    fullCtx.drawImage(img, 0, 0);
+
     const pxPerMm = img.width / usableWidth;
     const pageSliceHeightPx = Math.floor(usableHeight * pxPerMm);
+    const searchWindowPx = Math.min(220, Math.floor(pageSliceHeightPx * 0.16));
+
+    const findCleanBreakY = (startY: number, maxBottomY: number): number => {
+      if (maxBottomY >= img.height) return img.height;
+      const scanTop = Math.max(startY + Math.floor(pageSliceHeightPx * 0.5), maxBottomY - searchWindowPx);
+      const scanHeight = maxBottomY - scanTop;
+      if (scanHeight <= 4) return maxBottomY;
+
+      const bandData = fullCtx.getImageData(0, scanTop, img.width, scanHeight).data;
+      const stride = img.width * 4;
+      const verticalBorderThreshold = Math.max(14, Math.floor(img.width * 0.01));
+
+      let bestPaddingRow = -1;
+      for (let dy = scanHeight - 1; dy >= 0; dy -= 1) {
+        const rowOffset = dy * stride;
+        let darkCount = 0;
+        for (let x = 0; x < img.width; x += 2) {
+          const i = rowOffset + x * 4;
+          if (bandData[i] < 238 || bandData[i + 1] < 238 || bandData[i + 2] < 238) {
+            darkCount += 1;
+            if (darkCount > verticalBorderThreshold) break;
+          }
+        }
+        if (darkCount === 0) {
+          return scanTop + dy;
+        }
+        if (darkCount <= verticalBorderThreshold && bestPaddingRow === -1) {
+          bestPaddingRow = scanTop + dy;
+        }
+      }
+
+      return bestPaddingRow !== -1 ? bestPaddingRow : maxBottomY;
+    };
+
     let offsetY = 0;
     let pageIndex = 0;
 
     while (offsetY < img.height) {
-      const sliceHeight = Math.min(pageSliceHeightPx, img.height - offsetY);
+      const maxBottomY = Math.min(img.height, offsetY + pageSliceHeightPx);
+      const cutBottomY =
+        maxBottomY >= img.height ? img.height : findCleanBreakY(offsetY, maxBottomY);
+      const sliceHeight = Math.max(1, cutBottomY - offsetY);
+
       const canvas = document.createElement('canvas');
       canvas.width = img.width;
       canvas.height = sliceHeight;
@@ -80,7 +131,7 @@ export async function downloadElementAsPdf(
       if (!ctx) break;
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, offsetY, img.width, sliceHeight, 0, 0, img.width, sliceHeight);
+      ctx.drawImage(fullCanvas, 0, offsetY, img.width, sliceHeight, 0, 0, img.width, sliceHeight);
 
       const sliceData = canvas.toDataURL('image/png');
       const sliceHeightMm = (sliceHeight * usableWidth) / img.width;
@@ -88,7 +139,7 @@ export async function downloadElementAsPdf(
       if (pageIndex > 0) pdf.addPage();
       pdf.addImage(sliceData, 'PNG', margin, margin, usableWidth, sliceHeightMm);
 
-      offsetY += sliceHeight;
+      offsetY = cutBottomY;
       pageIndex += 1;
     }
   }

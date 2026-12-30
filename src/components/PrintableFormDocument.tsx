@@ -13,12 +13,14 @@ interface PrintableFormDocumentProps {
   request: MedicineRequest;
   staffSignatureFallback?: string;
   managerSignatureFallback?: string;
+  forExport?: boolean;
 }
 
 export function PrintableFormDocument({
   request,
   staffSignatureFallback,
   managerSignatureFallback,
+  forExport = false,
 }: PrintableFormDocumentProps) {
   const staffSignatureSrc = request.staffSignature || staffSignatureFallback;
   const managerSignatureSrc = request.approvedBySignature || managerSignatureFallback;
@@ -51,7 +53,11 @@ export function PrintableFormDocument({
   const expiredListNetTotal = Math.round((expiredListTotalMrp - expiredListDiscount) * 100) / 100;
 
   return (
-    <article className="print-sheet font-['Times_New_Roman',Times,serif] bg-white text-black w-full max-w-[820px] mx-auto p-6 sm:p-10 rounded-lg">
+    <article
+      className={`print-sheet font-['Times_New_Roman',Times,serif] bg-white text-black w-full max-w-[820px] mx-auto rounded-lg ${
+        forExport ? 'p-6 sm:p-8 overflow-visible' : 'p-6 sm:p-10'
+      }`}
+    >
       <FormHeader />
 
       {/* Form Title Row */}
@@ -101,7 +107,7 @@ export function PrintableFormDocument({
       )}
 
       {/* Data Table */}
-      <div className="overflow-x-auto">
+      <div className={forExport ? 'print-table-wrap overflow-visible' : 'print-table-wrap overflow-x-auto p-[1px]'}>
         {request.type === 'requisition' ? (
           <table className="w-full border-collapse text-xs sm:text-sm text-black">
             <thead className="font-['Times_New_Roman',Times,serif]">
@@ -109,7 +115,11 @@ export function PrintableFormDocument({
                 <th className="border border-black px-2 py-2 text-center font-semibold w-10 whitespace-nowrap">
                   S.L
                 </th>
-                <th className="border border-black px-3 py-2 text-left font-semibold min-w-[210px] whitespace-nowrap">
+                <th
+                  className={`border border-black px-3 py-2 text-left font-semibold ${
+                    forExport ? 'min-w-[170px]' : 'min-w-[210px] whitespace-nowrap'
+                  }`}
+                >
                   Product Name
                 </th>
                 <th className="border border-black px-2 py-2 text-left font-semibold w-20 whitespace-nowrap">
@@ -121,7 +131,11 @@ export function PrintableFormDocument({
                 <th className="border border-black px-1.5 py-2 text-center font-semibold w-24">
                   Order Quantity
                 </th>
-                <th className="border border-black px-2.5 py-2 text-left font-semibold min-w-[130px] whitespace-nowrap">
+                <th
+                  className={`border border-black px-2.5 py-2 text-left font-semibold ${
+                    forExport ? 'min-w-[110px]' : 'min-w-[130px] whitespace-nowrap'
+                  }`}
+                >
                   Company Name
                 </th>
               </tr>
@@ -137,7 +151,11 @@ export function PrintableFormDocument({
                     <td className="border border-black px-2 py-1.5 text-center tabular-nums align-middle">
                       {row.sl}
                     </td>
-                    <td className="border border-black px-3 py-1.5 font-medium align-middle whitespace-nowrap">
+                    <td
+                      className={`border border-black px-3 py-1.5 font-medium align-middle ${
+                        forExport ? 'break-words' : 'whitespace-nowrap'
+                      }`}
+                    >
                       {row.productName}
                     </td>
                     <td className="border border-black px-2 py-1.5 tabular-nums align-middle whitespace-nowrap">
@@ -172,16 +190,16 @@ export function PrintableFormDocument({
           <table className="w-full border-collapse text-xs sm:text-sm text-black">
             <thead className="font-['Times_New_Roman',Times,serif]">
               <tr className="bg-[#F5F5F5] text-black">
-                <th className="border border-black px-2 py-2 text-center font-semibold w-14 whitespace-nowrap">
+                <th className="border border-black px-2 py-2 text-center font-semibold w-12 whitespace-nowrap">
                   SL
                 </th>
-                <th className="border border-black px-3 py-2 text-left font-semibold whitespace-nowrap">
+                <th className="border border-black px-3 py-2 text-left font-semibold">
                   Product Name
                 </th>
                 <th className="border border-black px-3 py-2 text-right font-semibold w-36 whitespace-nowrap">
                   Expired Quantity
                 </th>
-                <th className="border border-black px-3 py-2 text-right font-semibold w-32 whitespace-nowrap">
+                <th className="border border-black px-3 py-2 text-right font-semibold min-w-[145px] whitespace-nowrap">
                   MRP
                 </th>
               </tr>
@@ -192,7 +210,7 @@ export function PrintableFormDocument({
                   <td className="border border-black px-2 py-1.5 text-center tabular-nums align-middle">
                     {row.sl}
                   </td>
-                  <td className="border border-black px-3 py-1.5 font-medium align-middle">
+                  <td className="border border-black px-3 py-1.5 font-medium align-middle break-words">
                     {row.productName}
                   </td>
                   <td className="border border-black px-3 py-1.5 text-right font-semibold tabular-nums align-middle whitespace-nowrap">
@@ -248,7 +266,11 @@ export function PrintableFormDocument({
                 <th className="border border-black px-2 py-2 text-center font-semibold w-10 whitespace-nowrap">
                   S.L
                 </th>
-                <th className="border border-black px-3 py-2 text-left font-semibold min-w-[210px] whitespace-nowrap">
+                <th
+                  className={`border border-black px-3 py-2 text-left font-semibold ${
+                    forExport ? 'min-w-[170px]' : 'min-w-[210px] whitespace-nowrap'
+                  }`}
+                >
                   Product Name
                 </th>
                 <th className="border border-black px-2 py-2 text-left font-semibold w-20 whitespace-nowrap">
@@ -260,7 +282,11 @@ export function PrintableFormDocument({
                 <th className="border border-black px-2.5 py-2 text-left font-semibold whitespace-nowrap">
                   Comment
                 </th>
-                <th className="border border-black px-2.5 py-2 text-left font-semibold min-w-[130px] whitespace-nowrap">
+                <th
+                  className={`border border-black px-2.5 py-2 text-left font-semibold ${
+                    forExport ? 'min-w-[110px]' : 'min-w-[130px] whitespace-nowrap'
+                  }`}
+                >
                   Company Name
                 </th>
               </tr>
@@ -280,7 +306,11 @@ export function PrintableFormDocument({
                     <td className="border border-black px-2 py-1.5 text-center tabular-nums align-middle">
                       {row.sl}
                     </td>
-                    <td className="border border-black px-3 py-1.5 font-medium align-middle whitespace-nowrap">
+                    <td
+                      className={`border border-black px-3 py-1.5 font-medium align-middle ${
+                        forExport ? 'break-words' : 'whitespace-nowrap'
+                      }`}
+                    >
                       {row.productName}
                     </td>
                     <td className="border border-black px-2 py-1.5 tabular-nums align-middle whitespace-nowrap">
@@ -333,7 +363,11 @@ export function PrintableFormDocument({
       )}
 
       {/* Signature Footer */}
-      <div className="mt-12 pt-4 grid grid-cols-2 gap-10 items-end text-black">
+      <div
+        className={`grid grid-cols-2 gap-10 items-end text-black ${
+          forExport ? 'mt-8 pt-3' : 'mt-12 pt-4'
+        }`}
+      >
         <div className="text-center">
           <div className="h-16 flex items-end justify-center pb-1">
             {staffSignatureSrc ? (
