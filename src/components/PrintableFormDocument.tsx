@@ -83,14 +83,14 @@ export function PrintableFormDocument({
               <div className="flex flex-row items-start justify-between gap-3 sm:gap-4 mb-5 text-sm text-black">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline gap-2 max-w-md">
-                    <span className="text-black shrink-0">Company Name:</span>
+                    <span className="font-bold text-black shrink-0">Company Name:</span>
                     <span className="font-semibold text-black border-b border-dotted border-black flex-1 pb-0.5">
                       {request.companyName || '—'}
                     </span>
                   </div>
                 </div>
                 <div className="text-sm text-black tabular-nums text-right shrink-0 whitespace-nowrap">
-                  <span className="text-black">Date: </span>
+                  <span className="font-bold text-black">Date: </span>
                   <span className="font-semibold text-black border-b border-dotted border-black pb-0.5 inline-block min-w-[90px] sm:min-w-[100px] text-center">
                     {formatDisplayDate(request.date)}
                   </span>
@@ -198,7 +198,11 @@ export function PrintableFormDocument({
                   </tbody>
                 </table>
               ) : request.type === 'expired_list' ? (
-                <table className="w-full border-collapse text-xs sm:text-sm text-black">
+                <table
+                  className={`w-full border-collapse text-black ${
+                    forExport ? 'text-sm' : 'text-xs sm:text-sm'
+                  }`}
+                >
                   <thead className="font-['Times_New_Roman',Times,serif]">
                     <tr className="bg-[#F5F5F5] text-black">
                       <th className="border border-black px-2 py-2 text-center font-semibold w-12 whitespace-nowrap">
@@ -215,19 +219,19 @@ export function PrintableFormDocument({
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="font-['Times_New_Roman',Times,serif] text-[13px] text-black">
+                  <tbody className="font-['Times_New_Roman',Times,serif] text-black">
                     {request.items.slice(start, end).map((row) => (
                       <tr key={row.id}>
-                        <td className="border border-black px-2 py-1.5 text-center tabular-nums align-middle">
+                        <td className="border border-black px-2 py-1.5 text-center font-normal tabular-nums align-middle">
                           {row.sl}
                         </td>
-                        <td className="border border-black px-3 py-1.5 font-medium align-middle break-words">
+                        <td className="border border-black px-3 py-1.5 font-normal align-middle break-words">
                           {row.productName}
                         </td>
-                        <td className="border border-black px-3 py-1.5 text-right font-semibold tabular-nums align-middle whitespace-nowrap">
+                        <td className="border border-black px-3 py-1.5 text-right font-normal tabular-nums align-middle whitespace-nowrap">
                           {row.expiredQty || '0'}
                         </td>
-                        <td className="border border-black px-3 py-1.5 text-right font-semibold tabular-nums align-middle whitespace-nowrap">
+                        <td className="border border-black px-3 py-1.5 text-right font-normal tabular-nums align-middle whitespace-nowrap">
                           {row.mrp ? formatMrpNumber(parseMrpNumber(row.mrp)) : '0'}
                         </td>
                       </tr>
@@ -241,10 +245,10 @@ export function PrintableFormDocument({
                           >
                             Total
                           </td>
-                          <td className="border border-black px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">
+                          <td className="border border-black px-3 py-2 text-right font-normal tabular-nums whitespace-nowrap">
                             {expiredListTotalQty}
                           </td>
-                          <td className="border border-black px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">
+                          <td className="border border-black px-3 py-2 text-right font-normal tabular-nums whitespace-nowrap">
                             {formatMrpNumber(expiredListTotalMrp)} TAKA
                           </td>
                         </tr>
@@ -255,7 +259,7 @@ export function PrintableFormDocument({
                           >
                             Discount ({formatMrpNumber(expiredListDiscountPercent)}%)
                           </td>
-                          <td className="border border-black px-3 py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">
+                          <td className="border border-black px-3 py-1.5 text-right font-normal tabular-nums whitespace-nowrap">
                             - {formatMrpNumber(expiredListDiscount)} TAKA
                           </td>
                         </tr>
@@ -266,7 +270,7 @@ export function PrintableFormDocument({
                           >
                             Total Amount
                           </td>
-                          <td className="border border-black px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">
+                          <td className="border border-black px-3 py-2 text-right font-bold underline tabular-nums whitespace-nowrap">
                             {formatMrpNumber(expiredListNetTotal)} TAKA
                           </td>
                         </tr>

@@ -2069,7 +2069,7 @@ export function EmployeePanel({
           <div className="overflow-x-auto border border-[#C5D1CC] rounded-md">
             <table className="w-full min-w-[620px] border-collapse text-sm">
               <thead>
-                <tr className="bg-[#F2F8F6] text-[#0B3B2E] text-xs font-semibold">
+                <tr className="bg-[#F2F8F6] text-[#0B3B2E] text-sm font-semibold">
                   <th className="border-b border-r border-[#C5D1CC] px-2 py-2.5 text-center w-14">
                     SL
                   </th>
@@ -2090,7 +2090,7 @@ export function EmployeePanel({
               <tbody className="divide-y divide-[#DCE3E0]">
                 {explRows.map((row) => (
                   <tr key={row.id} className="bg-white">
-                    <td className="border-r border-[#DCE3E0] px-2 py-2 text-center font-mono text-xs text-[#556A62] tabular-nums">
+                    <td className="border-r border-[#DCE3E0] px-2 py-2 text-center text-sm font-normal text-[#0F1D18] tabular-nums">
                       {row.sl}
                     </td>
                     <td className="border-r border-[#DCE3E0] p-1">
@@ -2099,7 +2099,7 @@ export function EmployeePanel({
                         value={row.productName}
                         onChange={(e) => updateExplRow(row.id, 'productName', e.target.value)}
                         placeholder="e.g. Napa Extra 500mg Tablet"
-                        className="w-full h-9 px-2 text-sm text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none"
+                        className="w-full h-9 px-2 text-sm font-normal text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none"
                       />
                     </td>
                     <td className="border-r border-[#DCE3E0] p-1">
@@ -2110,7 +2110,7 @@ export function EmployeePanel({
                         value={row.expiredQty}
                         onChange={(e) => updateExplRow(row.id, 'expiredQty', e.target.value)}
                         placeholder="0"
-                        className="w-full h-9 px-2 text-sm font-semibold text-right text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
+                        className="w-full h-9 px-2 text-sm font-normal text-right text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
                       />
                     </td>
                     <td className="border-r border-[#DCE3E0] p-1">
@@ -2133,7 +2133,7 @@ export function EmployeePanel({
                           }
                         }}
                         placeholder="0.00"
-                        className="w-full h-9 px-2 text-sm font-semibold text-right text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
+                        className="w-full h-9 px-2 text-sm font-normal text-right text-[#0F1D18] placeholder:text-[#9AAEA6] rounded focus:bg-[#F9FBFA] outline-none tabular-nums"
                       />
                     </td>
                     <td className="p-1 text-center">
