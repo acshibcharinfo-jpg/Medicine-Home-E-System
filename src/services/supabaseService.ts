@@ -9,7 +9,9 @@ import {
   UserRole,
 } from '../types';
 
-import { generateRefNoFromList } from '../utils/storage';
+import { generateDraftRefNoFromList, generateRefNoFromList } from '../utils/storage';
+
+const DRAFT_SENTINEL = '__DRAFT__';
 
 export interface ServiceResult<T = void> {
   ok: boolean;
@@ -110,21 +112,31 @@ function isMissingPhotoColumnError(err: { code?: string; message?: string } | nu
   );
 }
 
+function isDraftDbRow(row: DbRequestRow): boolean {
+  return (
+    row.approved_by_id === DRAFT_SENTINEL ||
+    row.rejection_reason === DRAFT_SENTINEL ||
+    row.id.startsWith('drf-') ||
+    row.ref_no.startsWith('DRF-')
+  );
+}
+
 function mapDbRequest(row: DbRequestRow): MedicineRequest {
+  const isDraft = isDraftDbRow(row);
   const base = {
     id: row.id,
     refNo: row.ref_no,
-    status: row.status,
+    status: (isDraft ? 'draft' : row.status) as MedicineRequest['status'],
     staffId: row.staff_id,
     staffName: row.staff_name,
     staffSignature: sanitizeImageDataUrl(row.staff_signature),
     date: row.date,
     submittedAt: row.submitted_at,
-    approvedById: row.approved_by_id || undefined,
-    approvedByName: row.approved_by_name || undefined,
-    approvedBySignature: sanitizeImageDataUrl(row.approved_by_signature),
-    reviewedAt: row.reviewed_at || undefined,
-    rejectionReason: row.rejection_reason || undefined,
+    approvedById: isDraft ? undefined : row.approved_by_id || undefined,
+    approvedByName: isDraft ? undefined : row.approved_by_name || undefined,
+    approvedBySignature: isDraft ? undefined : sanitizeImageDataUrl(row.approved_by_signature),
+    reviewedAt: isDraft ? undefined : row.reviewed_at || undefined,
+    rejectionReason: isDraft ? undefined : row.rejection_reason || undefined,
   };
 
   if (row.type === 'requisition') {
@@ -173,6 +185,7 @@ export async function fetchAllFromSupabase(): Promise<
     hasPhotoColumn: boolean;
     companies: string[];
     requests: MedicineRequest[];
+    drafts: MedicineRequest[];
   }>
 > {
   if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
@@ -191,13 +204,18 @@ export async function fetchAllFromSupabase(): Promise<
     const hasPhotoColumn =
       rawUsers.length > 0 && Object.prototype.hasOwnProperty.call(rawUsers[0], 'photo_data_url');
 
+    const allMapped = ((requestsRes.data || []) as DbRequestRow[]).map(mapDbRequest);
+    const drafts = allMapped.filter((r) => r.status === 'draft');
+    const requests = allMapped.filter((r) => r.status !== 'draft');
+
     return {
       ok: true,
       data: {
         users: rawUsers.map(mapDbUser),
         hasPhotoColumn,
         companies: ((companiesRes.data || []) as DbCompanyRow[]).map((c) => c.name),
-        requests: ((requestsRes.data || []) as DbRequestRow[]).map(mapDbRequest),
+        requests,
+        drafts,
       },
     };
   } catch (err) {
@@ -316,6 +334,106 @@ export async function insertRequestWithUniqueRefNo(
   return {
     ok: false,
     error: 'Could not assign a unique reference number. Please try again.',
+  };
+}
+
+export async function upsertDraftInSupabase(
+  draft: MedicineRequest
+): Promise<ServiceResult<MedicineRequest>> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+
+  const basePayload = {
+    type: draft.type,
+    status: 'rejected' as const,
+    staff_id: draft.staffId,
+    staff_name: draft.staffName,
+    staff_signature: sanitizeImageDataUrl(draft.staffSignature) || null,
+    company_name: draft.type === 'expired' ? draft.companyName : null,
+    date: draft.date,
+    submitted_at: draft.submittedAt,
+    items: draft.items,
+    approved_by_id: DRAFT_SENTINEL,
+    approved_by_name: null,
+    approved_by_signature: null,
+    reviewed_at: null,
+    rejection_reason: DRAFT_SENTINEL,
+  };
+
+  // Check if this draft already exists in Supabase; if so, update it in place.
+  const { data: existingRow, error: lookupError } = await supabase
+    .from('mh_requests')
+    .select('id, ref_no')
+    .eq('id', draft.id)
+    .maybeSingle();
+
+  if (lookupError) {
+    return { ok: false, error: lookupError.message, code: lookupError.code };
+  }
+
+  if (existingRow) {
+    const { error: updateError } = await supabase
+      .from('mh_requests')
+      .update(basePayload)
+      .eq('id', draft.id);
+    if (updateError) {
+      return { ok: false, error: updateError.message, code: updateError.code };
+    }
+    const saved: MedicineRequest = {
+      ...draft,
+      status: 'draft',
+      refNo: (existingRow as { ref_no?: string }).ref_no || draft.refNo,
+    };
+    return { ok: true, data: saved };
+  }
+
+  // Inserting a new draft: ensure ref_no is unique across all DRF- rows
+  const usedRefNos = new Set<string>();
+  const { data: existingDrafts, error: fetchError } = await supabase
+    .from('mh_requests')
+    .select('ref_no')
+    .like('ref_no', 'DRF-%');
+
+  if (fetchError) {
+    return { ok: false, error: fetchError.message, code: fetchError.code };
+  }
+
+  if (Array.isArray(existingDrafts)) {
+    for (const row of existingDrafts as { ref_no?: string }[]) {
+      if (row.ref_no) usedRefNos.add(row.ref_no);
+    }
+  }
+
+  let candidateRefNo =
+    draft.refNo && !usedRefNos.has(draft.refNo)
+      ? draft.refNo
+      : generateDraftRefNoFromList(draft.type, Array.from(usedRefNos));
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const { error } = await supabase.from('mh_requests').insert({
+      id: draft.id,
+      ref_no: candidateRefNo,
+      ...basePayload,
+    });
+    if (!error) {
+      return {
+        ok: true,
+        data: { ...draft, status: 'draft', refNo: candidateRefNo },
+      };
+    }
+    const isDuplicateRef =
+      error.code === '23505' ||
+      error.message.toLowerCase().includes('mh_requests_ref_no') ||
+      error.message.toLowerCase().includes('duplicate key');
+    if (!isDuplicateRef) {
+      return { ok: false, error: error.message, code: error.code };
+    }
+    usedRefNos.add(candidateRefNo);
+    candidateRefNo = generateDraftRefNoFromList(draft.type, Array.from(usedRefNos));
+  }
+
+  return {
+    ok: false,
+    error: 'Could not assign a unique draft reference number. Please try again.',
   };
 }
 

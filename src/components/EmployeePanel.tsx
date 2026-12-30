@@ -64,8 +64,10 @@ interface EmployeePanelProps {
     req: MedicineRequest
   ) => Promise<{ ok: boolean; request?: MedicineRequest; error?: string }>;
   onDeleteRejectedRequest: (requestId: string) => Promise<void> | void;
-  onSaveDraft: (draft: MedicineRequest) => boolean;
-  onDeleteDraft: (draftId: string) => void;
+  onSaveDraft: (
+    draft: MedicineRequest
+  ) => Promise<{ ok: boolean; draft?: MedicineRequest; error?: string }> | boolean;
+  onDeleteDraft: (draftId: string) => Promise<void> | void;
   onAddCompany: (companyName: string) => boolean | void;
   onPreviewRequest: (req: MedicineRequest) => void;
   onPrintRequest: (req: MedicineRequest) => void;
@@ -153,6 +155,8 @@ export function EmployeePanel({
 
   // Draft & rejected return delete confirmation
   const [confirmDeleteDraftId, setConfirmDeleteDraftId] = useState<string | null>(null);
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [confirmDeleteRejectedId, setConfirmDeleteRejectedId] = useState<string | null>(null);
   const [deletingRejectedId, setDeletingRejectedId] = useState<string | null>(null);
 
@@ -290,7 +294,8 @@ export function EmployeePanel({
     }, 30);
   }
 
-  function handleSaveReqDraft() {
+  async function handleSaveReqDraft() {
+    if (isSavingDraft) return;
     setReqError('');
     const nonEmpty = reqRows.filter(
       (r) =>
@@ -310,7 +315,7 @@ export function EmployeePanel({
       ? myDrafts.find((d) => d.id === editingReqDraftId)
       : undefined;
     const draftId = existing?.id || generateId('drf-req');
-    const draftRefNo = existing?.refNo || generateDraftRefNo('requisition', myDrafts);
+    const draftRefNo = existing?.refNo || generateDraftRefNo('requisition', drafts);
 
     const cleanedRows: RequisitionRow[] = nonEmpty.map((r, idx) => ({
       ...r,
@@ -339,14 +344,24 @@ export function EmployeePanel({
       items: cleanedRows,
     };
 
-    const ok = onSaveDraft(draft);
-    if (!ok) {
-      showReqError('Could not save draft in browser storage. Please try again.');
-      return;
+    setIsSavingDraft(true);
+    try {
+      const res = await onSaveDraft(draft);
+      const ok = typeof res === 'boolean' ? res : res.ok;
+      if (!ok) {
+        showReqError(
+          (typeof res !== 'boolean' && res.error) || 'Could not save draft. Please try again.'
+        );
+        return;
+      }
+      const savedRefNo =
+        typeof res !== 'boolean' && res.draft?.refNo ? res.draft.refNo : draft.refNo;
+      onNotify('success', `Saved draft ${savedRefNo}.`);
+      resetReqForm();
+      setActiveTab('drafts');
+    } finally {
+      setIsSavingDraft(false);
     }
-    onNotify('success', `Saved draft ${draft.refNo}.`);
-    resetReqForm();
-    setActiveTab('drafts');
   }
 
   async function handleSubmitRequisition(e: FormEvent) {
@@ -509,7 +524,8 @@ export function EmployeePanel({
     }, 30);
   }
 
-  function handleSaveExpDraft() {
+  async function handleSaveExpDraft() {
+    if (isSavingDraft) return;
     setExpError('');
     const nonEmpty = expRows.filter(
       (r) =>
@@ -529,7 +545,7 @@ export function EmployeePanel({
       ? myDrafts.find((d) => d.id === editingExpDraftId)
       : undefined;
     const draftId = existing?.id || generateId('drf-exp');
-    const draftRefNo = existing?.refNo || generateDraftRefNo('expired', myDrafts);
+    const draftRefNo = existing?.refNo || generateDraftRefNo('expired', drafts);
 
     const cleanedRows: ExpiredRow[] = nonEmpty.map((r, idx) => {
       const commentType: ExpiredCommentType =
@@ -574,14 +590,24 @@ export function EmployeePanel({
       items: cleanedRows,
     };
 
-    const ok = onSaveDraft(draft);
-    if (!ok) {
-      showExpError('Could not save draft in browser storage. Please try again.');
-      return;
+    setIsSavingDraft(true);
+    try {
+      const res = await onSaveDraft(draft);
+      const ok = typeof res === 'boolean' ? res : res.ok;
+      if (!ok) {
+        showExpError(
+          (typeof res !== 'boolean' && res.error) || 'Could not save draft. Please try again.'
+        );
+        return;
+      }
+      const savedRefNo =
+        typeof res !== 'boolean' && res.draft?.refNo ? res.draft.refNo : draft.refNo;
+      onNotify('success', `Saved draft ${savedRefNo}.`);
+      resetExpForm();
+      setActiveTab('drafts');
+    } finally {
+      setIsSavingDraft(false);
     }
-    onNotify('success', `Saved draft ${draft.refNo}.`);
-    resetExpForm();
-    setActiveTab('drafts');
   }
 
   function handleOpenDraft(draft: MedicineRequest) {
@@ -1194,11 +1220,11 @@ export function EmployeePanel({
             <button
               type="button"
               onClick={handleSaveReqDraft}
-              disabled={isSubmittingReq}
+              disabled={isSubmittingReq || isSavingDraft}
               className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
-              Save Draft
+              {isSavingDraft ? 'Saving...' : 'Save Draft'}
             </button>
             <button
               type="submit"
@@ -1506,11 +1532,11 @@ export function EmployeePanel({
             <button
               type="button"
               onClick={handleSaveExpDraft}
-              disabled={isSubmittingExp}
+              disabled={isSubmittingExp || isSavingDraft}
               className="h-10 px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
-              Save Draft
+              {isSavingDraft ? 'Saving...' : 'Save Draft'}
             </button>
             <button
               type="submit"
@@ -1581,19 +1607,26 @@ export function EmployeePanel({
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  onDeleteDraft(draft.id);
-                                  if (editingReqDraftId === draft.id) resetReqForm();
-                                  if (editingExpDraftId === draft.id) resetExpForm();
-                                  setConfirmDeleteDraftId(null);
-                                  onNotify('info', `Deleted draft ${draft.refNo}.`);
+                                disabled={deletingDraftId === draft.id}
+                                onClick={async () => {
+                                  setDeletingDraftId(draft.id);
+                                  try {
+                                    await onDeleteDraft(draft.id);
+                                    if (editingReqDraftId === draft.id) resetReqForm();
+                                    if (editingExpDraftId === draft.id) resetExpForm();
+                                    setConfirmDeleteDraftId(null);
+                                    onNotify('info', `Deleted draft ${draft.refNo}.`);
+                                  } finally {
+                                    setDeletingDraftId(null);
+                                  }
                                 }}
-                                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded cursor-pointer"
+                                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-60 rounded cursor-pointer"
                               >
-                                Delete
+                                {deletingDraftId === draft.id ? 'Deleting...' : 'Delete'}
                               </button>
                               <button
                                 type="button"
+                                disabled={deletingDraftId === draft.id}
                                 onClick={() => setConfirmDeleteDraftId(null)}
                                 className="h-8 px-2 text-xs text-[#556A62] hover:text-[#0F1D18] cursor-pointer"
                               >

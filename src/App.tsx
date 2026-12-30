@@ -31,6 +31,7 @@ import {
   restoreDefaultCompaniesInSupabase,
   resubmitRequestInSupabase,
   updateRequestStatusInSupabase,
+  upsertDraftInSupabase,
   upsertUserInSupabase,
 } from './services/supabaseService';
 import { downloadElementAsPdf } from './utils/pdf';
@@ -129,7 +130,41 @@ export default function App() {
           );
         }
         if (res.data.companies.length > 0) setCompanies(res.data.companies);
+
+        let nextDrafts = res.data.drafts;
+        const migratedFlagKey = 'mh_drafts_cloud_migrated_v1';
+        let hasMigrated = false;
+        try {
+          hasMigrated = window.localStorage.getItem(migratedFlagKey) === '1';
+        } catch {
+          hasMigrated = true;
+        }
+        if (!hasMigrated) {
+          const localOnlyDrafts = loadDrafts().filter(
+            (ld) => !nextDrafts.some((rd) => rd.id === ld.id)
+          );
+          if (localOnlyDrafts.length > 0) {
+            const migrated: MedicineRequest[] = [];
+            for (const ld of localOnlyDrafts) {
+              const upRes = await upsertDraftInSupabase(ld);
+              if (upRes.ok && upRes.data) {
+                migrated.push(upRes.data);
+              }
+            }
+            if (syncEpochRef.current !== startEpoch) return;
+            if (migrated.length > 0) {
+              nextDrafts = [...migrated, ...nextDrafts];
+            }
+          }
+          try {
+            window.localStorage.setItem(migratedFlagKey, '1');
+          } catch {
+            // ignore storage errors
+          }
+        }
+
         setRequests(res.data.requests);
+        setDrafts(nextDrafts);
       } finally {
         syncInFlightRef.current = false;
       }
@@ -168,7 +203,7 @@ export default function App() {
   // Sync local drafts & requests across tabs of the same browser
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEYS.drafts) {
+      if (e.key === STORAGE_KEYS.drafts && !isSupabaseConfigured) {
         setDrafts(loadDrafts());
       } else if (e.key === STORAGE_KEYS.requests && !isSupabaseConfigured) {
         setRequests(loadRequests());
@@ -357,7 +392,26 @@ export default function App() {
   );
 
   const handleSaveDraft = useCallback(
-    (draft: MedicineRequest): boolean => {
+    async (
+      draft: MedicineRequest
+    ): Promise<{ ok: boolean; draft?: MedicineRequest; error?: string }> => {
+      if (isSupabaseConfigured) {
+        const res = await upsertDraftInSupabase(draft);
+        if (!res.ok || !res.data) {
+          const message = res.error || 'Failed to save draft to Supabase.';
+          notify('error', `Save draft failed: ${message}`);
+          return { ok: false, error: message };
+        }
+        const savedDraft = res.data;
+        syncEpochRef.current += 1;
+        setDrafts((prev) => {
+          const next = [savedDraft, ...prev.filter((d) => d.id !== savedDraft.id)];
+          saveDrafts(next);
+          return next;
+        });
+        return { ok: true, draft: savedDraft };
+      }
+
       const next = (() => {
         const idx = drafts.findIndex((d) => d.id === draft.id);
         if (idx >= 0) {
@@ -367,25 +421,38 @@ export default function App() {
       })();
       const saved = saveDrafts(next);
       if (!saved) {
-        notify('error', 'Failed to save draft in browser storage (storage may be full or blocked).');
-        return false;
+        const message =
+          'Failed to save draft in browser storage (storage may be full or blocked).';
+        notify('error', message);
+        return { ok: false, error: message };
       }
       setDrafts(next);
-      return true;
+      return { ok: true, draft };
     },
     [drafts, notify]
   );
 
-  const handleDeleteDraft = useCallback((draftId: string) => {
-    setDrafts((prev) => {
-      const next = prev.filter((d) => d.id !== draftId);
-      saveDrafts(next);
-      return next;
-    });
-    setPreview((prev) => (prev?.request.id === draftId ? null : prev));
-    setPrintTarget((prev) => (prev?.id === draftId ? null : prev));
-    setDownloadTarget((prev) => (prev?.id === draftId ? null : prev));
-  }, []);
+  const handleDeleteDraft = useCallback(
+    async (draftId: string) => {
+      if (isSupabaseConfigured) {
+        const res = await deleteRequestInSupabase(draftId);
+        if (!res.ok) {
+          notify('error', `Failed to delete draft in Supabase: ${res.error}`);
+          return;
+        }
+      }
+      syncEpochRef.current += 1;
+      setDrafts((prev) => {
+        const next = prev.filter((d) => d.id !== draftId);
+        saveDrafts(next);
+        return next;
+      });
+      setPreview((prev) => (prev?.request.id === draftId ? null : prev));
+      setPrintTarget((prev) => (prev?.id === draftId ? null : prev));
+      setDownloadTarget((prev) => (prev?.id === draftId ? null : prev));
+    },
+    [notify]
+  );
 
   const handleApproveRequest = useCallback(
     (requestId: string) => {

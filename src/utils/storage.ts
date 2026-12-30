@@ -474,16 +474,23 @@ export function generateRefNo(type: 'requisition' | 'expired', existing: Medicin
   );
 }
 
+export function generateDraftRefNoFromList(
+  type: 'requisition' | 'expired',
+  existingRefNos: string[]
+): string {
+  const prefix = type === 'requisition' ? 'DRF-REQ-' : 'DRF-EXP-';
+  const nextNum = nextSequenceNumber(existingRefNos, prefix);
+  return `${prefix}${String(nextNum).padStart(3, '0')}`;
+}
+
 export function generateDraftRefNo(
   type: 'requisition' | 'expired',
   existingDrafts: MedicineRequest[]
 ): string {
-  const prefix = type === 'requisition' ? 'DRF-REQ-' : 'DRF-EXP-';
-  const nextNum = nextSequenceNumber(
-    existingDrafts.map((d) => d.refNo),
-    prefix
+  return generateDraftRefNoFromList(
+    type,
+    existingDrafts.map((d) => d.refNo)
   );
-  return `${prefix}${String(nextNum).padStart(3, '0')}`;
 }
 
 export function getTodayISO(): string {
