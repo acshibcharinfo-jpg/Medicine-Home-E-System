@@ -121,16 +121,16 @@
 
 @keyframes mh-ticker-scroll {
   0% {
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(var(--mh-ticker-from, 100%), 0, 0);
   }
   100% {
-    transform: translate3d(-50%, 0, 0);
+    transform: translate3d(var(--mh-ticker-to, -100%), 0, 0);
   }
 }
 
 .mh-ticker-track {
   animation-name: mh-ticker-scroll;
-  animation-duration: var(--mh-ticker-duration, 20s);
+  animation-duration: var(--mh-ticker-duration, 18s);
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }

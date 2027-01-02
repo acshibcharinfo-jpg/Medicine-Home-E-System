@@ -87,8 +87,9 @@ interface EmployeePanelProps {
 }
 
 function StaffDashboardTicker({ notice }: { notice?: StaffDashboardNotice }) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
-  const copyRef = useRef<HTMLSpanElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
 
   const hasNotice = Boolean(notice && notice.message.trim());
   const displayText = hasNotice && notice
@@ -96,24 +97,32 @@ function StaffDashboardTicker({ notice }: { notice?: StaffDashboardNotice }) {
     : 'No active notice from Manager or Admin at this moment.';
 
   useEffect(() => {
-    const updateDuration = () => {
+    const updateTickerMetrics = () => {
+      const container = containerRef.current;
       const track = trackRef.current;
-      const copy = copyRef.current;
-      if (!track) return;
-      const widthPx = copy?.offsetWidth || 0;
+      const text = textRef.current;
+      if (!track || !container || !text) return;
+
+      const containerWidth = container.clientWidth || container.offsetWidth || 600;
+      const textWidth = text.offsetWidth || 0;
       const pixelsPerSecond = 52;
-      const fallbackSec = Math.max(16, Math.round(12 + displayText.length * 0.24));
+      const totalDistance = containerWidth + textWidth;
+      const fallbackSec = Math.max(14, Math.round(12 + displayText.length * 0.24));
       const durationSec =
-        widthPx > 0 ? Math.max(16, Math.round(widthPx / pixelsPerSecond)) : fallbackSec;
+        textWidth > 0 ? Math.max(14, Math.round(totalDistance / pixelsPerSecond)) : fallbackSec;
+
+      track.style.setProperty('--mh-ticker-from', `${containerWidth}px`);
+      track.style.setProperty('--mh-ticker-to', `${-textWidth}px`);
       track.style.setProperty('--mh-ticker-duration', `${durationSec}s`);
     };
 
-    updateDuration();
-    if (typeof ResizeObserver === 'undefined' || !copyRef.current) {
+    updateTickerMetrics();
+    if (typeof ResizeObserver === 'undefined') {
       return;
     }
-    const observer = new ResizeObserver(updateDuration);
-    observer.observe(copyRef.current);
+    const observer = new ResizeObserver(updateTickerMetrics);
+    if (containerRef.current) observer.observe(containerRef.current);
+    if (textRef.current) observer.observe(textRef.current);
     return () => observer.disconnect();
   }, [displayText]);
 
@@ -127,36 +136,22 @@ function StaffDashboardTicker({ notice }: { notice?: StaffDashboardNotice }) {
           <Megaphone className="w-3.5 h-3.5 shrink-0" />
           <span>Notice</span>
         </div>
-        <div className="flex-1 min-w-0 overflow-hidden bg-[#F2F8F6] py-2.5 group relative flex items-center">
+        <div
+          ref={containerRef}
+          className="flex-1 min-w-0 overflow-hidden bg-[#F2F8F6] py-2.5 group relative flex items-center"
+        >
           <div
+            key={displayText}
             ref={trackRef}
             className="mh-ticker-track inline-flex items-center whitespace-nowrap will-change-transform group-hover:[animation-play-state:paused]"
           >
             <span
-              ref={copyRef}
-              className={`min-w-full shrink-0 pr-16 text-sm ${
+              ref={textRef}
+              className={`inline-block text-sm ${
                 hasNotice ? 'font-medium text-[#0F1D18]' : 'text-[#556A62]'
               }`}
             >
               {displayText}
-              {hasNotice && notice && (
-                <span className="ml-4 text-xs font-normal text-[#556A62]">
-                  — {notice.updatedByName} ({notice.updatedByRole === 'admin' ? 'Admin' : 'Manager'})
-                </span>
-              )}
-            </span>
-            <span
-              aria-hidden="true"
-              className={`min-w-full shrink-0 pr-16 text-sm ${
-                hasNotice ? 'font-medium text-[#0F1D18]' : 'text-[#556A62]'
-              }`}
-            >
-              {displayText}
-              {hasNotice && notice && (
-                <span className="ml-4 text-xs font-normal text-[#556A62]">
-                  — {notice.updatedByName} ({notice.updatedByRole === 'admin' ? 'Admin' : 'Manager'})
-                </span>
-              )}
             </span>
           </div>
         </div>
