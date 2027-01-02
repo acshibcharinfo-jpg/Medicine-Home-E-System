@@ -1,7 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { User } from '../types';
-import { BRAND_INFO } from '../utils/storage';
 import { BrandEmblem } from './BrandEmblem';
 
 interface LoginViewProps {
@@ -29,7 +28,7 @@ export function LoginView({ users, onLogin }: LoginViewProps) {
     );
 
     if (!matched) {
-      setError('Invalid Mobile Number / Admin ID or password. Please try again.');
+      setError('Incorrect Password. Please try again.');
       return;
     }
 
@@ -49,17 +48,8 @@ export function LoginView({ users, onLogin }: LoginViewProps) {
           <div className="flex items-center justify-center gap-3 mb-6">
             <BrandEmblem className="w-11 h-11 shrink-0" />
             <span className="text-2xl font-bold tracking-tight text-[#0B3B2E]">
-              {BRAND_INFO.name}
+              Medicine Home E-System
             </span>
-          </div>
-
-          <div className="mb-6 text-center">
-            <h2 className="text-2xl font-bold tracking-tight text-[#0F1D18]">
-              Sign in to your account
-            </h2>
-            <p className="text-sm text-[#556A62] mt-1.5">
-              Use your registered Mobile Number or Admin ID with your password.
-            </p>
           </div>
 
           <form
