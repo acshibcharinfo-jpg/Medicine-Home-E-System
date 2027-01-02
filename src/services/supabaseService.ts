@@ -7,6 +7,7 @@ import {
   MedicineRequest,
   RequisitionRequest,
   RequisitionRow,
+  StaffDashboardNotice,
   User,
   UserRole,
 } from '../types';
@@ -18,6 +19,7 @@ import {
 } from '../utils/storage';
 
 const DRAFT_SENTINEL = '__DRAFT__';
+const STAFF_NOTICE_SENTINEL = '__STAFF_NOTICE__';
 
 export interface ServiceResult<T = void> {
   ok: boolean;
@@ -116,6 +118,46 @@ function isMissingPhotoColumnError(err: { code?: string; message?: string } | nu
     err.code === 'PGRST204' ||
     msg.includes('photo_data_url')
   );
+}
+
+function isStaffNoticeDbRow(row: DbRequestRow): boolean {
+  return (
+    row.approved_by_id === STAFF_NOTICE_SENTINEL ||
+    row.id.startsWith('ntc-') ||
+    row.ref_no.startsWith('NTC-')
+  );
+}
+
+function mapDbStaffNotice(row: DbRequestRow): StaffDashboardNotice {
+  const firstMeta =
+    Array.isArray(row.items) && row.items.length > 0 && typeof row.items[0] === 'object' && row.items[0] !== null
+      ? (row.items[0] as {
+          updatedById?: unknown;
+          updatedByName?: unknown;
+          updatedByRole?: unknown;
+          updatedAt?: unknown;
+        })
+      : undefined;
+
+  const roleValue = firstMeta?.updatedByRole;
+  const updatedByRole: UserRole =
+    roleValue === 'admin' || roleValue === 'manager' || roleValue === 'employee'
+      ? roleValue
+      : 'manager';
+
+  return {
+    staffId: row.staff_id,
+    staffName: row.staff_name,
+    message: row.rejection_reason || '',
+    updatedById: typeof firstMeta?.updatedById === 'string' ? firstMeta.updatedById : '',
+    updatedByName:
+      row.approved_by_name ||
+      (typeof firstMeta?.updatedByName === 'string' ? firstMeta.updatedByName : 'Management'),
+    updatedByRole,
+    updatedAt:
+      row.reviewed_at ||
+      (typeof firstMeta?.updatedAt === 'string' ? firstMeta.updatedAt : row.submitted_at),
+  };
 }
 
 function isDraftDbRow(row: DbRequestRow): boolean {
@@ -258,6 +300,7 @@ export async function fetchAllFromSupabase(): Promise<
     companies: string[];
     requests: MedicineRequest[];
     drafts: MedicineRequest[];
+    staffNotices: StaffDashboardNotice[];
   }>
 > {
   if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
@@ -276,7 +319,15 @@ export async function fetchAllFromSupabase(): Promise<
     const hasPhotoColumn =
       rawUsers.length > 0 && Object.prototype.hasOwnProperty.call(rawUsers[0], 'photo_data_url');
 
-    const allMapped = ((requestsRes.data || []) as DbRequestRow[]).map(mapDbRequest);
+    const rawRequestRows = (requestsRes.data || []) as DbRequestRow[];
+    const staffNotices = rawRequestRows
+      .filter(isStaffNoticeDbRow)
+      .map(mapDbStaffNotice)
+      .filter((n) => n.message.trim().length > 0);
+
+    const allMapped = rawRequestRows
+      .filter((row) => !isStaffNoticeDbRow(row))
+      .map(mapDbRequest);
     const drafts = allMapped.filter((r) => r.status === 'draft');
     const requests = allMapped.filter((r) => r.status !== 'draft');
 
@@ -288,6 +339,7 @@ export async function fetchAllFromSupabase(): Promise<
         companies: ((companiesRes.data || []) as DbCompanyRow[]).map((c) => c.name),
         requests,
         drafts,
+        staffNotices,
       },
     };
   } catch (err) {
@@ -585,6 +637,58 @@ export async function deleteRequestInSupabase(requestId: string): Promise<Servic
   if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
   const { error } = await supabase.from('mh_requests').delete().eq('id', requestId);
   return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function upsertStaffNoticeInSupabase(
+  notice: StaffDashboardNotice
+): Promise<ServiceResult<StaffDashboardNotice>> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+  const rowId = `ntc-${notice.staffId}`;
+  const refNo = `NTC-${notice.staffId}`;
+  const payload = {
+    id: rowId,
+    ref_no: refNo,
+    type: 'expired' as const,
+    status: 'rejected' as const,
+    staff_id: notice.staffId,
+    staff_name: notice.staffName,
+    staff_signature: null,
+    company_name: null,
+    date: notice.updatedAt.slice(0, 10),
+    submitted_at: notice.updatedAt,
+    items: [
+      {
+        updatedById: notice.updatedById,
+        updatedByName: notice.updatedByName,
+        updatedByRole: notice.updatedByRole,
+        updatedAt: notice.updatedAt,
+      },
+    ],
+    approved_by_id: STAFF_NOTICE_SENTINEL,
+    approved_by_name: notice.updatedByName,
+    approved_by_signature: null,
+    reviewed_at: notice.updatedAt,
+    rejection_reason: notice.message,
+  };
+  const { error } = await supabase.from('mh_requests').upsert(payload, { onConflict: 'id' });
+  return error ? { ok: false, error: error.message, code: error.code } : { ok: true, data: notice };
+}
+
+export async function deleteStaffNoticeInSupabase(staffId: string): Promise<ServiceResult> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+  const rowId = `ntc-${staffId}`;
+  const byId = await supabase.from('mh_requests').delete().eq('id', rowId);
+  if (byId.error) {
+    return { ok: false, error: byId.error.message, code: byId.error.code };
+  }
+  const bySentinel = await supabase
+    .from('mh_requests')
+    .delete()
+    .eq('staff_id', staffId)
+    .eq('approved_by_id', STAFF_NOTICE_SENTINEL);
+  return bySentinel.error
+    ? { ok: false, error: bySentinel.error.message, code: bySentinel.error.code }
+    : { ok: true };
 }
 
 export async function resetSystemInSupabase(

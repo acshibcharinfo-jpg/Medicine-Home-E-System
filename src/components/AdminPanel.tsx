@@ -16,8 +16,9 @@ import {
   Plus,
   RotateCcw,
   User as UserIcon,
+  Megaphone,
 } from 'lucide-react';
-import { MedicineRequest, User, UserRole } from '../types';
+import { MedicineRequest, StaffDashboardNotice, User, UserRole } from '../types';
 import {
   DEFAULT_COMPANIES,
   formatDisplayDate,
@@ -29,11 +30,13 @@ import {
   readProfilePhotoAsDataUrl,
 } from '../utils/storage';
 import { AppShell, NavItem } from './AppShell';
+import { StaffNoticeManager } from './StaffNoticeManager';
 
 interface AdminPanelProps {
   currentUser: User;
   users: User[];
   requests: MedicineRequest[];
+  staffNotices: StaffDashboardNotice[];
   companies: string[];
   onLogout: () => void;
   onCreateUser: (user: User) => void;
@@ -46,6 +49,8 @@ interface AdminPanelProps {
   onPreviewRequest: (req: MedicineRequest) => void;
   onPrintRequest: (req: MedicineRequest) => void;
   onDownloadRequest: (req: MedicineRequest) => void;
+  onSaveStaffNotice: (staff: User, message: string) => Promise<{ ok: boolean; error?: string }>;
+  onClearStaffNotice: (staffId: string) => Promise<{ ok: boolean; error?: string }>;
   onNotify: (kind: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -73,6 +78,7 @@ export function AdminPanel({
   currentUser,
   users,
   requests,
+  staffNotices,
   companies,
   onLogout,
   onCreateUser,
@@ -85,9 +91,12 @@ export function AdminPanel({
   onPreviewRequest,
   onPrintRequest,
   onDownloadRequest,
+  onSaveStaffNotice,
+  onClearStaffNotice,
   onNotify,
 }: AdminPanelProps) {
-  const [activeTab, setActiveTab] = useState<'users' | 'companies' | 'requests'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'companies' | 'notices' | 'requests'>('users');
+  const [noticeTargetStaffId, setNoticeTargetStaffId] = useState<string | undefined>(undefined);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'employee' | 'manager'>('all');
 
@@ -179,6 +188,16 @@ export function AdminPanel({
     });
   }, [companies, companyFilter, companySearch]);
 
+  const staffUsers = useMemo(
+    () => users.filter((u) => u.role === 'employee'),
+    [users]
+  );
+
+  const activeNoticeCount = useMemo(
+    () => staffNotices.filter((n) => n.message.trim().length > 0).length,
+    [staffNotices]
+  );
+
   const navItems: NavItem[] = [
     {
       id: 'users',
@@ -191,6 +210,12 @@ export function AdminPanel({
       label: 'Companies',
       icon: <Building2 className="w-4 h-4" />,
       count: companies.length,
+    },
+    {
+      id: 'notices',
+      label: 'Staff Notices',
+      icon: <Megaphone className="w-4 h-4" />,
+      count: activeNoticeCount > 0 ? activeNoticeCount : undefined,
     },
     {
       id: 'requests',
@@ -351,13 +376,15 @@ export function AdminPanel({
       onLogout={onLogout}
       navItems={navItems}
       activeTab={activeTab}
-      onSelectTab={(id) => setActiveTab(id as 'users' | 'companies' | 'requests')}
+      onSelectTab={(id) => setActiveTab(id as 'users' | 'companies' | 'notices' | 'requests')}
       pageTitle={
         activeTab === 'users'
           ? 'Admin Panel — User Accounts'
           : activeTab === 'companies'
             ? 'Companies Directory'
-            : 'All Forms Archive'
+            : activeTab === 'notices'
+              ? 'Staff Dashboard Notices'
+              : 'All Forms Archive'
       }
       headerAction={
         <div className="flex items-center gap-2">
@@ -525,6 +552,20 @@ export function AdminPanel({
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-1.5">
+                            {user.role === 'employee' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNoticeTargetStaffId(user.id);
+                                  setActiveTab('notices');
+                                }}
+                                title="Set Staff Dashboard scroll notice"
+                                className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[#0B3B2E] bg-[#E5F3EE] hover:bg-[#D4ECE3] rounded transition-colors cursor-pointer"
+                              >
+                                <Megaphone className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Notice</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => openEditModal(user)}
@@ -777,6 +818,15 @@ export function AdminPanel({
             </div>
           </div>
         </div>
+      ) : activeTab === 'notices' ? (
+        <StaffNoticeManager
+          staffUsers={staffUsers}
+          staffNotices={staffNotices}
+          initialStaffId={noticeTargetStaffId}
+          onSaveNotice={onSaveStaffNotice}
+          onClearNotice={onClearStaffNotice}
+          onNotify={onNotify}
+        />
       ) : (
         <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

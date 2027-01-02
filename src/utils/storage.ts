@@ -1,4 +1,4 @@
-import { MedicineRequest, RequestType, User } from '../types';
+import { MedicineRequest, RequestType, StaffDashboardNotice, User } from '../types';
 
 export const BRAND_INFO = {
   name: 'Medicine Home',
@@ -13,6 +13,7 @@ export const STORAGE_KEYS = {
   companies: 'mh_companies_v2',
   session: 'mh_session_user_id_v2',
   drafts: 'mh_drafts_v1',
+  staffNotices: 'mh_staff_notices_v1',
 } as const;
 
 export const DEFAULT_COMPANIES: string[] = [
@@ -391,6 +392,18 @@ export function saveCompanies(companies: string[]): boolean {
   return safeWriteJson(STORAGE_KEYS.companies, companies);
 }
 
+export function loadStaffNotices(): StaffDashboardNotice[] {
+  const existing = safeReadJson<StaffDashboardNotice[] | null>(STORAGE_KEYS.staffNotices, null);
+  if (!existing || !Array.isArray(existing)) {
+    return [];
+  }
+  return existing;
+}
+
+export function saveStaffNotices(notices: StaffDashboardNotice[]): boolean {
+  return safeWriteJson(STORAGE_KEYS.staffNotices, notices);
+}
+
 export function resetAllSystemData(): {
   users: User[];
   requests: MedicineRequest[];
@@ -411,6 +424,7 @@ export function resetAllSystemData(): {
   safeWriteJson(STORAGE_KEYS.requests, freshRequests);
   safeWriteJson(STORAGE_KEYS.companies, freshCompanies);
   safeWriteJson(STORAGE_KEYS.drafts, []);
+  safeWriteJson(STORAGE_KEYS.staffNotices, []);
   return {
     users: freshUsers,
     requests: freshRequests,

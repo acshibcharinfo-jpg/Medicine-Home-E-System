@@ -11,18 +11,21 @@ import {
   Trash2,
   RotateCcw,
   X,
+  Megaphone,
 } from 'lucide-react';
-import { MedicineRequest, User } from '../types';
+import { MedicineRequest, StaffDashboardNotice, User } from '../types';
 import { formatDisplayDate, formatTimestamp, getFormTypeTitle } from '../utils/storage';
 import { AppShell, NavItem } from './AppShell';
 import { AccountSettingsPanel } from './AccountSettingsPanel';
+import { StaffNoticeManager } from './StaffNoticeManager';
 
-type ManagerTab = 'inbox' | 'archive' | 'settings';
+type ManagerTab = 'inbox' | 'archive' | 'notices' | 'settings';
 
 interface ManagerPanelProps {
   currentUser: User;
   users: User[];
   requests: MedicineRequest[];
+  staffNotices: StaffDashboardNotice[];
   onLogout: () => void;
   onUpdateProfile: (updated: User) => Promise<{ ok: boolean; error?: string }>;
   onNotify: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -33,12 +36,15 @@ interface ManagerPanelProps {
   onRejectRequest: (requestId: string, reason: string) => Promise<{ ok: boolean; error?: string }> | void;
   onPermanentRejectRequest: (requestId: string) => Promise<void> | void;
   onDeleteRequest: (requestId: string) => Promise<void> | void;
+  onSaveStaffNotice: (staff: User, message: string) => Promise<{ ok: boolean; error?: string }>;
+  onClearStaffNotice: (staffId: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export function ManagerPanel({
   currentUser,
   users,
   requests,
+  staffNotices,
   onLogout,
   onUpdateProfile,
   onNotify,
@@ -49,6 +55,8 @@ export function ManagerPanel({
   onRejectRequest,
   onPermanentRejectRequest,
   onDeleteRequest,
+  onSaveStaffNotice,
+  onClearStaffNotice,
 }: ManagerPanelProps) {
   const [activeTab, setActiveTab] = useState<ManagerTab>('inbox');
   const [search, setSearch] = useState('');
@@ -103,6 +111,16 @@ export function ManagerPanel({
     });
   }, [approvedRequests, search, typeFilter]);
 
+  const staffUsers = useMemo(
+    () => users.filter((u) => u.role === 'employee'),
+    [users]
+  );
+
+  const activeNoticeCount = useMemo(
+    () => staffNotices.filter((n) => n.message.trim().length > 0).length,
+    [staffNotices]
+  );
+
   const navItems: NavItem[] = [
     {
       id: 'inbox',
@@ -115,6 +133,12 @@ export function ManagerPanel({
       label: 'Approved Archive',
       icon: <Archive className="w-4 h-4" />,
       count: approvedRequests.length,
+    },
+    {
+      id: 'notices',
+      label: 'Staff Notices',
+      icon: <Megaphone className="w-4 h-4" />,
+      count: activeNoticeCount > 0 ? activeNoticeCount : undefined,
     },
     {
       id: 'settings',
@@ -139,7 +163,9 @@ export function ManagerPanel({
           ? 'Manager Inbox — Pending Requests'
           : activeTab === 'archive'
             ? 'Approved Archive'
-            : 'Account Settings'
+            : activeTab === 'notices'
+              ? 'Staff Dashboard Notices'
+              : 'Account Settings'
       }
     >
       {activeTab === 'settings' ? (
@@ -147,6 +173,14 @@ export function ManagerPanel({
           currentUser={currentUser}
           users={users}
           onUpdateProfile={onUpdateProfile}
+          onNotify={onNotify}
+        />
+      ) : activeTab === 'notices' ? (
+        <StaffNoticeManager
+          staffUsers={staffUsers}
+          staffNotices={staffNotices}
+          onSaveNotice={onSaveStaffNotice}
+          onClearNotice={onClearStaffNotice}
           onNotify={onNotify}
         />
       ) : (

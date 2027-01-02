@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   ClipboardPlus,
@@ -18,6 +18,7 @@ import {
   Settings,
   AlertTriangle,
   ClipboardList,
+  Megaphone,
 } from 'lucide-react';
 import {
   ExpiredCommentType,
@@ -29,6 +30,7 @@ import {
   QuantityUnit,
   RequisitionRequest,
   RequisitionRow,
+  StaffDashboardNotice,
   User,
 } from '../types';
 import {
@@ -62,6 +64,7 @@ interface EmployeePanelProps {
   users: User[];
   requests: MedicineRequest[];
   drafts: MedicineRequest[];
+  staffNotices: StaffDashboardNotice[];
   companies: string[];
   onLogout: () => void;
   onUpdateProfile: (updated: User) => Promise<{ ok: boolean; error?: string }>;
@@ -81,6 +84,85 @@ interface EmployeePanelProps {
   onPrintRequest: (req: MedicineRequest) => void;
   onDownloadRequest: (req: MedicineRequest) => void;
   onNotify: (kind: 'success' | 'error' | 'info', message: string) => void;
+}
+
+function StaffDashboardTicker({ notice }: { notice?: StaffDashboardNotice }) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const copyRef = useRef<HTMLSpanElement>(null);
+
+  const hasNotice = Boolean(notice && notice.message.trim());
+  const displayText = hasNotice && notice
+    ? notice.message.trim()
+    : 'No active notice from Manager or Admin at this moment.';
+
+  useEffect(() => {
+    const updateDuration = () => {
+      const track = trackRef.current;
+      const copy = copyRef.current;
+      if (!track) return;
+      const widthPx = copy?.offsetWidth || 0;
+      const pixelsPerSecond = 52;
+      const fallbackSec = Math.max(16, Math.round(12 + displayText.length * 0.24));
+      const durationSec =
+        widthPx > 0 ? Math.max(16, Math.round(widthPx / pixelsPerSecond)) : fallbackSec;
+      track.style.setProperty('--mh-ticker-duration', `${durationSec}s`);
+    };
+
+    updateDuration();
+    if (typeof ResizeObserver === 'undefined' || !copyRef.current) {
+      return;
+    }
+    const observer = new ResizeObserver(updateDuration);
+    observer.observe(copyRef.current);
+    return () => observer.disconnect();
+  }, [displayText]);
+
+  return (
+    <div
+      className="bg-white border border-[#DCE3E0] rounded-lg overflow-hidden shadow-xs"
+      aria-label="Staff Dashboard Notice Scroll Bar"
+    >
+      <div className="flex items-stretch">
+        <div className="bg-[#0B6B53] text-white px-3.5 py-2.5 flex items-center gap-2 shrink-0 text-xs font-semibold">
+          <Megaphone className="w-3.5 h-3.5 shrink-0" />
+          <span>Notice</span>
+        </div>
+        <div className="flex-1 min-w-0 overflow-hidden bg-[#F2F8F6] py-2.5 group relative flex items-center">
+          <div
+            ref={trackRef}
+            className="mh-ticker-track inline-flex items-center whitespace-nowrap will-change-transform group-hover:[animation-play-state:paused]"
+          >
+            <span
+              ref={copyRef}
+              className={`min-w-full shrink-0 pr-16 text-sm ${
+                hasNotice ? 'font-medium text-[#0F1D18]' : 'text-[#556A62]'
+              }`}
+            >
+              {displayText}
+              {hasNotice && notice && (
+                <span className="ml-4 text-xs font-normal text-[#556A62]">
+                  — {notice.updatedByName} ({notice.updatedByRole === 'admin' ? 'Admin' : 'Manager'})
+                </span>
+              )}
+            </span>
+            <span
+              aria-hidden="true"
+              className={`min-w-full shrink-0 pr-16 text-sm ${
+                hasNotice ? 'font-medium text-[#0F1D18]' : 'text-[#556A62]'
+              }`}
+            >
+              {displayText}
+              {hasNotice && notice && (
+                <span className="ml-4 text-xs font-normal text-[#556A62]">
+                  — {notice.updatedByName} ({notice.updatedByRole === 'admin' ? 'Admin' : 'Manager'})
+                </span>
+              )}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function createEmptyReqRow(sl: number): RequisitionRow {
@@ -127,6 +209,7 @@ export function EmployeePanel({
   users,
   requests,
   drafts,
+  staffNotices,
   companies,
   onLogout,
   onUpdateProfile,
@@ -1218,7 +1301,14 @@ export function EmployeePanel({
     >
       {/* DASHBOARD */}
       {activeTab === 'dashboard' && (
-        <div className="space-y-8">
+        <div className="space-y-6">
+          {/* Top Staff Dashboard Scrolling Notice Bar */}
+          <StaffDashboardTicker
+            notice={staffNotices.find(
+              (n) => n.staffId === currentUser.id && n.message.trim().length > 0
+            )}
+          />
+
           {/* Recent Submissions */}
           <div>
             <div className="flex items-center justify-between mb-3">

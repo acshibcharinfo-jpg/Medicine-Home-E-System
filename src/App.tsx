@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
-import { MedicineRequest, ToastMessage, User } from './types';
+import { MedicineRequest, StaffDashboardNotice, ToastMessage, User } from './types';
 import {
   DEFAULT_COMPANIES,
   STORAGE_KEYS,
@@ -11,12 +11,14 @@ import {
   loadDrafts,
   loadRequests,
   loadSessionUserId,
+  loadStaffNotices,
   loadUsers,
   resetAllSystemData,
   saveCompanies,
   saveDrafts,
   saveRequests,
   saveSessionUserId,
+  saveStaffNotices,
   saveUsers,
 } from './utils/storage';
 import { isSupabaseConfigured } from './lib/supabase';
@@ -24,6 +26,7 @@ import {
   addCompanyInSupabase,
   deleteCompanyInSupabase,
   deleteRequestInSupabase,
+  deleteStaffNoticeInSupabase,
   deleteUserInSupabase,
   fetchAllFromSupabase,
   insertRequestWithUniqueRefNo,
@@ -32,6 +35,7 @@ import {
   resubmitRequestInSupabase,
   updateRequestStatusInSupabase,
   upsertDraftInSupabase,
+  upsertStaffNoticeInSupabase,
   upsertUserInSupabase,
 } from './services/supabaseService';
 import { downloadElementAsPdf, openElementPdfForPrint } from './utils/pdf';
@@ -58,6 +62,7 @@ export default function App() {
   const [users, setUsers] = useState<User[]>(() => loadUsers());
   const [requests, setRequests] = useState<MedicineRequest[]>(() => loadRequests());
   const [drafts, setDrafts] = useState<MedicineRequest[]>(() => loadDrafts());
+  const [staffNotices, setStaffNotices] = useState<StaffDashboardNotice[]>(() => loadStaffNotices());
   const [companies, setCompanies] = useState<string[]>(() => loadCompanies());
   const [sessionUserId, setSessionUserId] = useState<string | null>(() => loadSessionUserId());
 
@@ -93,6 +98,10 @@ export default function App() {
   useEffect(() => {
     saveCompanies(companies);
   }, [companies]);
+
+  useEffect(() => {
+    saveStaffNotices(staffNotices);
+  }, [staffNotices]);
 
   useEffect(() => {
     return () => {
@@ -173,6 +182,7 @@ export default function App() {
 
         setRequests(res.data.requests);
         setDrafts(nextDrafts);
+        setStaffNotices(res.data.staffNotices);
       } finally {
         syncInFlightRef.current = false;
       }
@@ -215,6 +225,8 @@ export default function App() {
         setDrafts(loadDrafts());
       } else if (e.key === STORAGE_KEYS.requests && !isSupabaseConfigured) {
         setRequests(loadRequests());
+      } else if (e.key === STORAGE_KEYS.staffNotices && !isSupabaseConfigured) {
+        setStaffNotices(loadStaffNotices());
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -357,6 +369,7 @@ export default function App() {
     setUsers(fresh.users);
     setRequests(fresh.requests);
     setDrafts([]);
+    setStaffNotices([]);
     setCompanies(fresh.companies);
     setPreview(null);
     setPrintJob(null);
@@ -656,6 +669,63 @@ export default function App() {
     [currentUser, requests, notify]
   );
 
+  const handleSaveStaffNotice = useCallback(
+    async (staff: User, message: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'manager')) {
+        return { ok: false, error: 'Only Admin or Manager can set staff dashboard notices.' };
+      }
+      const trimmed = message.trim();
+      if (!trimmed) {
+        return { ok: false, error: 'Please enter a message.' };
+      }
+      const notice: StaffDashboardNotice = {
+        staffId: staff.id,
+        staffName: staff.fullName,
+        message: trimmed,
+        updatedById: currentUser.id,
+        updatedByName: currentUser.fullName,
+        updatedByRole: currentUser.role,
+        updatedAt: new Date().toISOString(),
+      };
+      if (isSupabaseConfigured) {
+        const res = await upsertStaffNoticeInSupabase(notice);
+        if (!res.ok) {
+          return { ok: false, error: res.error || 'Failed to save staff notice in Supabase.' };
+        }
+      }
+      syncEpochRef.current += 1;
+      setStaffNotices((prev) => {
+        const next = [notice, ...prev.filter((n) => n.staffId !== staff.id)];
+        saveStaffNotices(next);
+        return next;
+      });
+      return { ok: true };
+    },
+    [currentUser]
+  );
+
+  const handleClearStaffNotice = useCallback(
+    async (staffId: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'manager')) {
+        return { ok: false, error: 'Only Admin or Manager can clear staff dashboard notices.' };
+      }
+      if (isSupabaseConfigured) {
+        const res = await deleteStaffNoticeInSupabase(staffId);
+        if (!res.ok) {
+          return { ok: false, error: res.error || 'Failed to clear staff notice in Supabase.' };
+        }
+      }
+      syncEpochRef.current += 1;
+      setStaffNotices((prev) => {
+        const next = prev.filter((n) => n.staffId !== staffId);
+        saveStaffNotices(next);
+        return next;
+      });
+      return { ok: true };
+    },
+    [currentUser]
+  );
+
   const triggerFallbackPrint = useCallback((req: MedicineRequest) => {
     setPrintJob((prev) => ({ request: req, nonce: (prev?.nonce ?? 0) + 1 }));
   }, []);
@@ -846,6 +916,7 @@ export default function App() {
             currentUser={currentUser}
             users={users}
             requests={requests}
+            staffNotices={staffNotices}
             companies={companies}
             onLogout={handleLogout}
             onCreateUser={handleCreateUser}
@@ -858,6 +929,8 @@ export default function App() {
             onPreviewRequest={(request) => setPreview({ request, canReview: false })}
             onPrintRequest={handlePrintRequest}
             onDownloadRequest={handleDownloadRequest}
+            onSaveStaffNotice={handleSaveStaffNotice}
+            onClearStaffNotice={handleClearStaffNotice}
             onNotify={notify}
           />
         ) : currentUser.role === 'employee' ? (
@@ -866,6 +939,7 @@ export default function App() {
             users={users}
             requests={requests}
             drafts={drafts}
+            staffNotices={staffNotices}
             companies={companies}
             onLogout={handleLogout}
             onUpdateProfile={handleUpdateProfile}
@@ -885,6 +959,7 @@ export default function App() {
             currentUser={currentUser}
             users={users}
             requests={requests}
+            staffNotices={staffNotices}
             onLogout={handleLogout}
             onUpdateProfile={handleUpdateProfile}
             onNotify={notify}
@@ -895,6 +970,8 @@ export default function App() {
             onRejectRequest={handleRejectRequest}
             onPermanentRejectRequest={handlePermanentRejectRequest}
             onDeleteRequest={handleDeleteApprovedRequest}
+            onSaveStaffNotice={handleSaveStaffNotice}
+            onClearStaffNotice={handleClearStaffNotice}
           />
         )}
       </div>

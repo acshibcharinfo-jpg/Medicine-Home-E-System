@@ -112,6 +112,16 @@ export interface ExpiredListRequest {
 
 export type MedicineRequest = RequisitionRequest | ExpiredRequest | ExpiredListRequest;
 
+export interface StaffDashboardNotice {
+  staffId: string;
+  staffName: string;
+  message: string;
+  updatedById: string;
+  updatedByName: string;
+  updatedByRole: UserRole;
+  updatedAt: string;
+}
+
 export interface ToastMessage {
   id: string;
   kind: 'success' | 'error' | 'info';

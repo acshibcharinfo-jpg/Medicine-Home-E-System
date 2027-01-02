@@ -118,3 +118,19 @@
     display: table-header-group;
   }
 }
+
+@keyframes mh-ticker-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.mh-ticker-track {
+  animation-name: mh-ticker-scroll;
+  animation-duration: var(--mh-ticker-duration, 20s);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
